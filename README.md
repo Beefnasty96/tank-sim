@@ -2,7 +2,13 @@
 
 A 3D tank battle simulator for the AYN Thor (Android), built with Godot 4.3. Tanks designed before 1960, with realistic armor penetration, slope, ricochet and shell drop.
 
-## Playing (v0.3 test build)
+## Download
+
+Get the newest APK from [Releases](https://github.com/Beefnasty96/tank-sim/releases). Open the page on the Thor, download the `.apk` under the latest release and install it. New versions install over old ones.
+
+To make a new release, push a version tag (for example `git tag v0.4 && git push origin v0.4`). The "Build and release APK" GitHub Action builds the APK and publishes it. `android/debug.keystore` is a debug-only signing key (password `android`) kept in the repo so every build has the same signature.
+
+## Playing
 
 Pick your tank, your crew role and the enemy on the menu (D-pad, A to confirm), then fight one AI tank about 1.2 km away. Each tank has a crew of five (commander, gunner, loader, driver, radio operator). You crew one station and the AI crews the rest. If you are wounded, a crewmate takes your seat and you carry on as them.
 

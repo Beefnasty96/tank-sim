@@ -1,0 +1,69 @@
+name: Build and release APK
+
+# Push a tag like v0.4 to build the Android APK and publish it as a GitHub Release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.3"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot and Android export templates
+        run: |
+          cd /tmp
+          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$T"
+          unzip -q -j Godot_v${GODOT_VERSION}-stable_export_templates.tpz 'templates/android_*' 'templates/version.txt' -d "$T"
+
+      - name: Configure Android SDK and signing key
+        run: |
+          godot --headless --editor --quit --path . || true
+          F=~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+          python3 - "$F" <<PY
+          import sys, re
+          p = sys.argv[1]
+          s = open(p).read()
+          s = re.sub(r'export/android/[^\n]*\n', '', s)
+          add = '''export/android/android_sdk_path = "${ANDROID_SDK_ROOT}"
+          export/android/java_sdk_path = "${JAVA_HOME_17_X64}"
+          export/android/debug_keystore = "${GITHUB_WORKSPACE}/android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          '''.replace('          ', '')
+          s = s.replace('[resource]\n', '[resource]\n' + add, 1)
+          open(p, 'w').write(s)
+          PY
+
+      - name: Run ballistics tests
+        run: godot --headless --path . -s tests/test_ballistics.gd
+
+      - name: Export APK
+        run: |
+          NAME=${GITHUB_REF_NAME//\//-}
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" "build/tank-sim-${NAME}.apk" || true
+          ls -la build
+          APKSIGNER=$(ls -d ${ANDROID_SDK_ROOT}/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --verbose build/*.apk
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/*.apk
+          prerelease: true
+          generate_release_notes: true
