@@ -1,0 +1,327 @@
+## A tank built from data/tanks.json: faceted hull and turret made of armor plates,
+## each plate a collider tagged with its armor zone so shells can work out what they hit.
+class_name Tank
+extends CharacterBody3D
+
+signal knocked_out(tank: Tank)
+signal fired(tank: Tank)
+
+const ARMOR_LAYER := 2      # plates that shells test against
+const TANK_BODY_LAYER := 4  # the movement collider (world is layer 1)
+const PLATE_VIS := 0.06     # visual plate thickness in metres
+const GUN_ELEV_SPEED := 5.0 # deg/s
+const ShellScript := preload("res://scripts/shell.gd")
+
+var tank_id := ""
+var data: Dictionary
+var model: Dictionary
+var team := 0
+var display_name := ""
+
+# Controls, set every frame by the player or the AI (-1..1).
+var throttle := 0.0
+var steer := 0.0
+var turret_input := 0.0
+var gun_input := 0.0
+var want_fire := false
+var aim_slow := false
+
+var health := 100.0
+var alive := true
+var immobilized := false
+var reload_left := 0.0
+var ammo_ids: Array = []
+var ammo_index := 0
+var speed := 0.0
+var turret: Node3D
+var gun_pivot: Node3D
+var muzzle: Node3D
+var plates: Array[StaticBody3D] = []
+var _materials: Array[StandardMaterial3D] = []
+
+func setup(id: String, team_: int) -> void:
+	tank_id = id
+	team = team_
+	data = TankDB.tank(id)
+	model = data["model"]
+	display_name = data["name"]
+	ammo_ids = data["gun"]["ammo"]
+	collision_layer = TANK_BODY_LAYER
+	collision_mask = 1 | TANK_BODY_LAYER
+	floor_snap_length = 0.5
+	_build()
+
+func current_ammo() -> Dictionary:
+	return TankDB.ammo(ammo_ids[ammo_index])
+
+func cycle_ammo() -> void:
+	ammo_index = (ammo_index + 1) % ammo_ids.size()
+	reload_left = float(data["gun"]["reload_s"])  # unloading and reloading takes a full cycle
+
+func reload_time() -> float:
+	return float(data["gun"]["reload_s"])
+
+# ---------------------------------------------------------------- building
+
+func _mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.9
+	_materials.append(m)
+	return m
+
+## Thin armor plate spanning from edge midpoint a to edge midpoint b, `width` wide along w_axis.
+## `outward` is a rough direction away from the tank's inside, used to orient the face normal.
+func _plate(parent: Node3D, zone: String, a: Vector3, b: Vector3, width: float, w_axis: Vector3,
+		outward: Vector3, mat: Material) -> void:
+	var y_axis := (b - a)
+	var length := y_axis.length()
+	y_axis = y_axis / length
+	var x_axis := w_axis.normalized()
+	var z_axis := x_axis.cross(y_axis).normalized()
+	if z_axis.dot(outward) < 0.0:
+		x_axis = -x_axis
+		z_axis = -z_axis
+	var basis := Basis(x_axis, y_axis, z_axis)
+	var center := (a + b) * 0.5 - z_axis * PLATE_VIS * 0.5
+	var body := StaticBody3D.new()
+	body.collision_layer = ARMOR_LAYER
+	body.collision_mask = 0
+	body.transform = Transform3D(basis, center)
+	body.set_meta("tank", self)
+	body.set_meta("zone", zone)
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(width, length, PLATE_VIS)
+	shape.shape = box
+	body.add_child(shape)
+	var mesh := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = box.size
+	mesh.mesh = bm
+	mesh.material_override = mat
+	body.add_child(mesh)
+	parent.add_child(body)
+	plates.append(body)
+
+func _armor_angle(zone: String) -> float:
+	return deg_to_rad(float(data["armor"][zone]["angle_deg"]))
+
+func _build() -> void:
+	var c: Array = model["color"]
+	var base_col := Color(c[0], c[1], c[2])
+	var hull_mat := _mat(base_col)
+	var turret_mat := _mat(base_col.lightened(0.06))
+	var dark_mat := _mat(Color(0.12, 0.12, 0.11))
+
+	var L: float = model["hull_length"]
+	var W: float = model["hull_width"]
+	var WL: float = model["lower_width"]
+	var H: float = model["hull_height"]
+	var cl: float = model["clearance"]
+	var top := cl + H
+
+	# Movement collider: a simple box.
+	var col := CollisionShape3D.new()
+	var cb := BoxShape3D.new()
+	cb.size = Vector3(W, H, L)
+	col.shape = cb
+	col.position = Vector3(0, cl + H * 0.5, 0)
+	add_child(col)
+
+	var hull := Node3D.new()
+	hull.name = "Hull"
+	add_child(hull)
+	var X := Vector3.RIGHT
+	var Z := Vector3.BACK  # +Z is the rear; the tank faces -Z
+
+	# Side profile of the front: upper glacis leans back, lower plate leans under.
+	var hl := H * 0.42
+	var hu := H - hl
+	var du := minf(hu * tan(_armor_angle("hull_front_upper")), L * 0.3)
+	var dl := minf(hl * tan(_armor_angle("hull_front_lower")), L * 0.15)
+	var dr := minf(H * tan(_armor_angle("hull_rear")), L * 0.15)
+	var front := -L * 0.5
+	var rear := L * 0.5
+	var nose := Vector3(0, cl + hl, front)
+	_plate(hull, "hull_front_upper", nose, Vector3(0, top, front + du), W, X, -Z, hull_mat)
+	_plate(hull, "hull_front_lower", Vector3(0, cl, front + dl), nose, WL, X, -Z, hull_mat)
+	_plate(hull, "hull_rear", Vector3(0, cl, rear), Vector3(0, top, rear - dr), W, X, Z, hull_mat)
+
+	# Sides: lower hull sits between the tracks, upper hull (sponsons) spans the full width.
+	var side_len := L - du * 0.15 - dr * 0.15
+	var side_z := (du - dr) * 0.075
+	var hs := H * 0.45
+	var su := H - hs
+	var inset := minf(su * tan(_armor_angle("hull_side_upper")), W * 0.15)
+	var inl := minf(hs * tan(_armor_angle("hull_side_lower")), WL * 0.1)
+	for s in [-1.0, 1.0]:
+		var o := Vector3(s, 0, 0)
+		_plate(hull, "hull_side_lower", Vector3(s * (WL * 0.5 - inl), cl, side_z),
+			Vector3(s * WL * 0.5, cl + hs, side_z), side_len, Z, o, hull_mat)
+		_plate(hull, "hull_side_upper", Vector3(s * W * 0.5, cl + hs, side_z),
+			Vector3(s * (W * 0.5 - inset), top, side_z), side_len, Z, o, hull_mat)
+		# Track run (visual only).
+		var trk := MeshInstance3D.new()
+		var tm := BoxMesh.new()
+		tm.size = Vector3((W - WL) * 0.5 - 0.04, cl + hs, L * 0.94)
+		trk.mesh = tm
+		trk.material_override = dark_mat
+		trk.position = Vector3(s * (WL * 0.5 + (W - WL) * 0.25), (cl + hs) * 0.5, 0)
+		hull.add_child(trk)
+	# Roof.
+	var roof_w := W - inset * 2.0
+	_plate(hull, "hull_roof", Vector3(0, top, front + du), Vector3(0, top, rear - dr), roof_w, X, Vector3.UP, hull_mat)
+
+	# Turret.
+	turret = Node3D.new()
+	turret.name = "Turret"
+	turret.position = Vector3(0, top, float(model["turret_z"]))
+	add_child(turret)
+	var tw: float = model["turret_width"]
+	var tl: float = model["turret_length"]
+	var th: float = model["turret_height"]
+	var tf := tan(_armor_angle("turret_front")) * th
+	var ts := minf(tan(_armor_angle("turret_side")) * th, tw * 0.2)
+	var tr := tan(_armor_angle("turret_rear")) * th
+	var tfront := -tl * 0.5
+	var trear := tl * 0.5
+	_plate(turret, "turret_front", Vector3(0, 0, tfront), Vector3(0, th, tfront + tf), tw, X, -Z, turret_mat)
+	_plate(turret, "turret_rear", Vector3(0, 0, trear), Vector3(0, th, trear - tr), tw, X, Z, turret_mat)
+	for s in [-1.0, 1.0]:
+		_plate(turret, "turret_side", Vector3(s * tw * 0.5, 0, 0), Vector3(s * (tw * 0.5 - ts), th, 0),
+			tl - (tf + tr) * 0.15, Z, Vector3(s, 0, 0), turret_mat)
+	_plate(turret, "turret_roof", Vector3(0, th, tfront + tf), Vector3(0, th, trear - tr), tw - ts * 2.0, X, Vector3.UP, turret_mat)
+
+	# Gun pivot, mantlet and barrel elevate together.
+	gun_pivot = Node3D.new()
+	gun_pivot.name = "Gun"
+	gun_pivot.position = Vector3(0, th * 0.5, tfront + tf * 0.5)
+	turret.add_child(gun_pivot)
+	var mw := tw * 0.42
+	var mh := th * 0.72
+	_plate(gun_pivot, "mantlet", Vector3(0, -mh * 0.5, -0.12), Vector3(0, mh * 0.5, -0.12), mw, X, -Z, turret_mat)
+	var barrel := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	var bl: float = model["barrel_length"]
+	var cal := float(data["gun"]["caliber_mm"]) / 1000.0
+	cyl.top_radius = cal * 0.9
+	cyl.bottom_radius = cal * 1.3
+	cyl.height = bl
+	barrel.mesh = cyl
+	barrel.material_override = turret_mat
+	barrel.rotation_degrees = Vector3(-90, 0, 0)
+	barrel.position = Vector3(0, 0, -bl * 0.5 - 0.15)
+	gun_pivot.add_child(barrel)
+	muzzle = Node3D.new()
+	muzzle.position = Vector3(0, 0, -bl - 0.2)
+	gun_pivot.add_child(muzzle)
+
+# ---------------------------------------------------------------- simulation
+
+func _physics_process(delta: float) -> void:
+	if not alive:
+		throttle = 0.0
+		steer = 0.0
+		turret_input = 0.0
+		gun_input = 0.0
+		want_fire = false
+	var top_speed := float(data["top_speed_kmh"]) / 3.6
+	var accel := 0.07 * float(data["engine_hp"]) / float(data["mass_t"])
+	var target := throttle * (top_speed if throttle >= 0.0 else top_speed * 0.3)
+	if immobilized:
+		target = 0.0
+		steer = 0.0
+	speed = move_toward(speed, target, (accel if absf(target) > absf(speed) else accel * 2.5) * delta)
+	var turn := deg_to_rad(float(data["hull_traverse_deg_s"])) * steer * (1.0 - 0.4 * absf(speed) / top_speed)
+	if speed < -0.1:
+		turn = -turn
+	rotate_y(-turn * delta)
+	var fwd := -global_transform.basis.z
+	velocity.x = fwd.x * speed
+	velocity.z = fwd.z * speed
+	if is_on_floor():
+		velocity.y = -0.5
+	else:
+		velocity.y -= 9.81 * delta
+	move_and_slide()
+
+	var slow := 0.4 if aim_slow else 1.0
+	turret.rotate_y(-deg_to_rad(float(data["turret_traverse_deg_s"])) * turret_input * slow * delta)
+	var elev: Array = data["gun"]["elevation_deg"]
+	var pitch := gun_pivot.rotation_degrees.x + GUN_ELEV_SPEED * gun_input * slow * delta
+	gun_pivot.rotation_degrees.x = clampf(pitch, float(elev[0]), float(elev[1]))
+
+	reload_left = maxf(reload_left - delta, 0.0)
+	if want_fire and reload_left <= 0.0 and alive:
+		_fire()
+
+## Rotates turret/gun toward world-space yaw/pitch targets at the tank's real traverse speed.
+## Returns the remaining error in degrees. Used by the AI.
+func aim_toward(world_dir: Vector3, delta: float) -> float:
+	var local := global_transform.basis.inverse() * world_dir
+	var want_yaw := atan2(-local.x, -local.z)
+	var cur_yaw := turret.rotation.y
+	var dy := wrapf(want_yaw - cur_yaw, -PI, PI)
+	var max_y := deg_to_rad(float(data["turret_traverse_deg_s"])) * delta
+	turret.rotation.y = cur_yaw + clampf(dy, -max_y, max_y)
+	var want_pitch := rad_to_deg(atan2(local.y, Vector2(local.x, local.z).length()))
+	var elev: Array = data["gun"]["elevation_deg"]
+	want_pitch = clampf(want_pitch, float(elev[0]), float(elev[1]))
+	var dp := want_pitch - gun_pivot.rotation_degrees.x
+	gun_pivot.rotation_degrees.x += clampf(dp, -GUN_ELEV_SPEED * delta, GUN_ELEV_SPEED * delta)
+	return maxf(absf(rad_to_deg(dy)), absf(dp))
+
+func barrel_dir() -> Vector3:
+	return -muzzle.global_transform.basis.z
+
+func _fire() -> void:
+	reload_left = reload_time()
+	var shell := ShellScript.new()
+	get_tree().current_scene.add_child(shell)
+	shell.launch(self, current_ammo(), muzzle.global_position, barrel_dir())
+	fired.emit(self)
+	_muzzle_flash()
+
+func _muzzle_flash() -> void:
+	var flash := OmniLight3D.new()
+	flash.light_color = Color(1.0, 0.8, 0.4)
+	flash.light_energy = 6.0
+	flash.omni_range = 8.0
+	muzzle.add_child(flash)
+	get_tree().create_timer(0.08).timeout.connect(flash.queue_free)
+
+## Called by a shell that penetrated. Returns a short description of the damage.
+func take_penetration(zone: String, excess_mm: float, ammo: Dictionary, rng: RandomNumberGenerator) -> String:
+	if not alive:
+		return "already knocked out"
+	var dmg := 30.0 + minf(maxf(excess_mm, 0.0), 60.0) * 0.4
+	if ammo.get("has_explosive", false):
+		dmg += 25.0
+	var note := ""
+	if zone.begins_with("turret") or zone.begins_with("hull_side") or zone == "hull_rear" or zone == "mantlet":
+		dmg *= 1.2
+		if rng.randf() < float(data.get("ammo_fire_chance", 0.1)):
+			dmg = 999.0
+			note = "ammo detonation"
+	if note == "" and zone == "hull_rear":
+		note = "engine hit, immobilized"
+		immobilized = true
+	health -= dmg
+	if health <= 0.0:
+		health = 0.0
+		_knock_out()
+		return note if note != "" else "knocked out"
+	return note if note != "" else "crew/modules damaged (%d%% left)" % int(health)
+
+func _knock_out() -> void:
+	alive = false
+	for m in _materials:
+		m.albedo_color = m.albedo_color.darkened(0.6)
+	var fire := OmniLight3D.new()
+	fire.light_color = Color(1.0, 0.45, 0.1)
+	fire.light_energy = 3.0
+	fire.omni_range = 10.0
+	fire.position = Vector3(0, float(model["hull_height"]) + 1.5, 0)
+	add_child(fire)
+	knocked_out.emit(self)

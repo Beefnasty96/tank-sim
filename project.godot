@@ -3,7 +3,18 @@ config_version=5
 
 [application]
 config/name="Tank Sim (pre-1960)"
+run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+
+[physics]
+common/physics_ticks_per_second=60
 
 [rendering]
 renderer/rendering_method="mobile"

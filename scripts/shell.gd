@@ -1,0 +1,118 @@
+## A flying shell: gravity, simple drag, and a ray test each physics step against
+## the world and armor plates. Hits are resolved with Ballistics.
+extends Node3D
+
+const GRAVITY := 9.81
+const MAX_LIFE := 8.0
+const WORLD_LAYER := 1
+const ARMOR_LAYER := 2
+
+var shooter: Node
+var ammo: Dictionary
+var velocity := Vector3.ZERO
+var travelled := 0.0
+var life := 0.0
+var ricocheted := false
+var exclude: Array[RID] = []
+var rng := RandomNumberGenerator.new()
+var _tracer: MeshInstance3D
+
+func launch(from: Node, ammo_: Dictionary, pos: Vector3, dir: Vector3) -> void:
+	shooter = from
+	ammo = ammo_
+	global_position = pos
+	velocity = dir.normalized() * float(ammo["muzzle_velocity_ms"])
+	rng.randomize()
+	for p in from.plates:
+		exclude.append(p.get_rid())
+	exclude.append(from.get_rid())
+	_tracer = MeshInstance3D.new()
+	var m := BoxMesh.new()
+	m.size = Vector3(0.12, 0.12, 2.5)
+	_tracer.mesh = m
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.75, 0.3)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.6, 0.2)
+	_tracer.material_override = mat
+	add_child(_tracer)
+	_orient()
+
+func _orient() -> void:
+	if velocity.length() > 1.0:
+		look_at(global_position + velocity, Vector3.UP if absf(velocity.normalized().y) < 0.99 else Vector3.RIGHT)
+
+func _physics_process(delta: float) -> void:
+	life += delta
+	if life > MAX_LIFE:
+		queue_free()
+		return
+	var spd := velocity.length()
+	var drag := float(ammo["drag_per_km"]) / 1000.0
+	velocity *= exp(-drag * spd * delta)
+	velocity.y -= GRAVITY * delta
+	var from := global_position
+	var to := from + velocity * delta
+	var q := PhysicsRayQueryParameters3D.create(from, to, WORLD_LAYER | ARMOR_LAYER, exclude)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		travelled += from.distance_to(to)
+		global_position = to
+		_orient()
+		return
+	travelled += from.distance_to(hit.position)
+	var col: Object = hit.collider
+	if col.has_meta("zone"):
+		_hit_armor(col, hit)
+	else:
+		_impact_fx(hit.position, Color(0.6, 0.5, 0.35))
+		if "--autoplay" in OS.get_cmdline_user_args():
+			print("  miss: shell stopped by ", col.name, " at ", hit.position.round(), " after ", int(travelled), " m")
+		queue_free()
+
+func _hit_armor(plate: Object, hit: Dictionary) -> void:
+	var tank: Node = plate.get_meta("tank")
+	var zone: String = plate.get_meta("zone")
+	var armor: Dictionary = tank.data["armor"][zone]
+	var thick := float(armor["thickness_mm"])
+	var obl := Ballistics.obliquity(velocity, hit.normal)
+	var res := Ballistics.resolve_hit(ammo, travelled, thick, obl, rng.randf(), rng.randf())
+	var info := {
+		"shooter": shooter, "target": tank, "zone": zone, "range_m": travelled,
+		"thickness_mm": thick, "ammo": ammo["name"], "damage": "",
+	}
+	info.merge(res)
+	if ricocheted and res["result"] == Ballistics.Result.PENETRATION:
+		info["result"] = Ballistics.Result.NO_PENETRATION  # a deflected shell has lost its punch
+	match info["result"]:
+		Ballistics.Result.PENETRATION:
+			info["damage"] = tank.take_penetration(zone, res["excess_mm"], ammo, rng)
+			_impact_fx(hit.position, Color(1.0, 0.4, 0.1))
+			_report(info)
+			queue_free()
+		Ballistics.Result.RICOCHET:
+			_impact_fx(hit.position, Color(1.0, 1.0, 0.8))
+			_report(info)
+			velocity = velocity.bounce(hit.normal) * 0.5
+			global_position = hit.position + hit.normal * 0.05
+			ricocheted = true
+			exclude.append(plate.get_rid())
+		_:
+			_impact_fx(hit.position, Color(0.9, 0.9, 0.9))
+			_report(info)
+			queue_free()
+
+func _report(info: Dictionary) -> void:
+	var scene := get_tree().current_scene
+	if scene and scene.has_method("report_hit"):
+		scene.report_hit(info)
+
+func _impact_fx(pos: Vector3, color: Color) -> void:
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = 4.0
+	l.omni_range = 4.0
+	get_tree().current_scene.add_child(l)
+	l.global_position = pos
+	get_tree().create_timer(0.15).timeout.connect(l.queue_free)
