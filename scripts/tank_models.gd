@@ -242,22 +242,24 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	K.cyl(tur, 0.06, 0.06, 0.05, Vector3(-1.04, 0.5, -0.3), m["dark"], Vector3(0, 0, 90))  # pistol port
 	for s in [-1.0, 1.0]:
 		K.star(tur, 0.26, Vector3(s * 1.065, 0.45, 0.2), Vector3(0, s * 90.0, 0), white)
-	# Gun: rotor shield behind a rounded M34 mantlet, 75 mm M3, coax MG and telescope ports.
-	K.box(gun, Vector3(1.0, 0.56, 0.12), Vector3(0, -0.02, 0.0), m["turret"])
+	# Gun: rotor shield set into the turret front, rounded M34 mantlet projecting forward,
+	# 75 mm M3, coax MG and telescope ports. Everything overlaps the turret so no gap shows.
+	K.box(gun, Vector3(0.98, 0.56, 0.42), Vector3(0, -0.02, 0.12), m["turret"])
 	var mrings := []
-	for i in 4:
-		var d := float(i) * 0.08
-		mrings.append([d, K.outline(0.37 - i * 0.015, 0.37 - i * 0.015, 0.26 - i * 0.012, 0.26 - i * 0.012, 4.0, 20)])
+	for i in 5:
+		var d := -0.15 + float(i) * 0.1
+		var shrink := 0.0 if i < 3 else (i - 2) * 0.03
+		mrings.append([d, K.outline(0.36 - shrink, 0.36 - shrink, 0.25 - shrink, 0.25 - shrink, 4.0, 20)])
 	var mant := Node3D.new()
-	mant.rotation_degrees = Vector3(90, 0, 0)
-	mant.position = Vector3(0, -0.02, -0.06)
+	mant.rotation_degrees = Vector3(-90, 0, 0)  # rings step forward (-Z)
+	mant.position = Vector3(0, -0.02, 0.0)
 	gun.add_child(mant)
 	K.loft(mant, mrings, m["turret"])
-	K.cyl(gun, 0.085, 0.1, 0.2, Vector3(0, 0, -0.42), m["turret"], Vector3(-90, 0, 0), 12)
-	_gun_barrel(gun, 1.95, 0.063, 0.055, m["turret"], 0.5)
+	K.cyl(gun, 0.085, 0.1, 0.24, Vector3(0, 0, -0.33), m["turret"], Vector3(-90, 0, 0), 12)
+	_gun_barrel(gun, 1.95, 0.063, 0.055, m["turret"], 0.4)
 	K.cyl(gun, 0.066, 0.066, 0.06, Vector3(0, 0, -1.92), m["turret"], Vector3(-90, 0, 0), 12)
-	K.cyl(gun, 0.03, 0.03, 0.06, Vector3(-0.2, 0.0, -0.36), m["dark"], Vector3(-90, 0, 0), 8)
-	K.cyl(gun, 0.03, 0.03, 0.06, Vector3(0.18, 0.1, -0.36), m["glass"], Vector3(-90, 0, 0), 8)
+	K.cyl(gun, 0.03, 0.03, 0.06, Vector3(-0.2, 0.0, -0.27), m["dark"], Vector3(-90, 0, 0), 8)
+	K.cyl(gun, 0.03, 0.03, 0.06, Vector3(0.18, 0.1, -0.27), m["glass"], Vector3(-90, 0, 0), 8)
 
 # ------------------------------------------------------------------ T-34-85
 # Hull 6.10 m long, 3.00 m wide, 2.72 m high; 60° glacis, 40° upper sides, five 830 mm
