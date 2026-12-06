@@ -474,14 +474,22 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	K.cyl(tur, 0.44, 0.44, 0.02, Vector3(-0.36, 1.1, 0.6), m["metal"], Vector3.ZERO, 20)
 	K.box(tur, Vector3(0.5, 0.04, 0.55), Vector3(0.38, 0.84, 0.0), m["dark"])
 	K.cyl(tur, 0.25, 0.25, 0.05, Vector3(0, 0.42, 1.34), m["dark"], Vector3(79, 0, 0))
-	# Gun: curved "chin" mantlet, 7.5 cm KwK 42 L/70 with double-baffle muzzle brake.
-	K.cyl(gun, 0.4, 0.4, 1.1, Vector3(0, -0.04, 0.05), m["turret"], Vector3(0, 0, 90), 20)
-	K.box(gun, Vector3(1.1, 0.2, 0.42), Vector3(0, -0.38, -0.05), m["turret"])  # chin
-	K.box(gun, Vector3(0.12, 0.12, 0.1), Vector3(-0.3, 0.12, -0.38), m["dark"])  # gunner's sight port
-	K.cyl(gun, 0.13, 0.16, 0.5, Vector3(0, 0, -0.55), m["turret"], Vector3(-90, 0, 0), 14)
-	_gun_barrel(gun, 3.95, 0.07, 0.05, m["turret"], 0.8)
-	K.cyl(gun, 0.085, 0.085, 0.32, Vector3(0, 0, -4.1), m["dark"], Vector3(-90, 0, 0), 10)
-	K.box(gun, Vector3(0.24, 0.12, 0.06), Vector3(0, 0, -4.02), m["dark"])
-	K.box(gun, Vector3(0.24, 0.12, 0.06), Vector3(0, 0, -4.2), m["dark"])
-	_mg(gun, Vector3(0.24, 0.04, -0.4), 0.25, m["metal"])
-	K.box(gun, Vector3(0.07, 0.07, 0.06), Vector3(-0.22, 0.1, -0.42), m["glass"])
+	# Gun: Ausf. G mantlet, a half-round cast shield with a flat back sitting against the turret
+	# front plate, small chin lip below; 7.5 cm KwK 42 L/70 with double-baffle muzzle brake.
+	var half := PackedVector2Array()
+	var mr := 0.34
+	for i in 17:  # semicircle in (z, y): top, round the front, bottom; flat back at z = 0.06
+		var a := PI * 0.5 + PI * float(i) / 16.0
+		half.append(Vector2(cos(a) * mr, sin(a) * mr - 0.03))
+	half.append(Vector2(0.06, -mr - 0.03))
+	half.append(Vector2(0.06, mr - 0.03))
+	K.prism(gun, half, -0.48, 0.48, m["turret"])
+	K.box(gun, Vector3(0.96, 0.1, 0.16), Vector3(0, -0.36, -0.02), m["turret"])  # chin lip
+	K.box(gun, Vector3(0.1, 0.1, 0.06), Vector3(-0.3, 0.1, -0.31), m["dark"])  # gunner's sight port
+	K.cyl(gun, 0.11, 0.13, 0.42, Vector3(0, 0, -0.5), m["turret"], Vector3(-90, 0, 0), 14)  # gun sleeve
+	_gun_barrel(gun, 4.08, 0.07, 0.05, m["turret"], 0.7)
+	K.cyl(gun, 0.085, 0.085, 0.32, Vector3(0, 0, -4.23), m["dark"], Vector3(-90, 0, 0), 10)
+	K.box(gun, Vector3(0.24, 0.12, 0.06), Vector3(0, 0, -4.15), m["dark"])
+	K.box(gun, Vector3(0.24, 0.12, 0.06), Vector3(0, 0, -4.33), m["dark"])
+	_mg(gun, Vector3(0.22, 0.04, -0.3), 0.2, m["metal"])
+	K.box(gun, Vector3(0.07, 0.07, 0.04), Vector3(-0.3, 0.1, -0.345), m["glass"])

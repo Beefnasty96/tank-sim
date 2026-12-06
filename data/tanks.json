@@ -264,7 +264,7 @@
         "turret_length": 2.55,
         "turret_height": 0.82,
         "turret_z": 0.0,
-        "barrel_length": 4.25,
+        "barrel_length": 4.4,
         "color": [
           0.62,
           0.55,
@@ -272,7 +272,7 @@
         ],
         "nose_frac": 0.32,
         "driver_eye": [-0.55, 2.09, -1.94],
-        "gun_pivot": [0.42, -1.2]
+        "gun_pivot": [0.42, -1.04]
       },
       "ammo_fire_chance": 0.12
     }
