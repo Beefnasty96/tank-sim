@@ -138,8 +138,9 @@ static func outline(hw_front: float, hw_rear: float, l_front: float, l_rear: flo
 	return out
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, want: Vector3) -> void:
+	# Godot treats clockwise triangles as front-facing.
 	var n := (b - a).cross(c - a)
-	if n.dot(want) < 0.0:
+	if n.dot(want) > 0.0:
 		st.add_vertex(a); st.add_vertex(c); st.add_vertex(b)
 	else:
 		st.add_vertex(a); st.add_vertex(b); st.add_vertex(c)
@@ -180,3 +181,68 @@ static func arc(cz: float, cy: float, r: float, a0: float, a1: float, steps: int
 		var a := lerpf(a0, a1, float(i) / steps)
 		out.append(Vector2(cz + sin(a) * r, cy + cos(a) * r))
 	return out
+
+## Merges every MeshInstance3D under `node` (recursively) into one MeshInstance3D with one
+## surface per material. Cuts draw calls a lot, which matters on a handheld.
+static func merge(node: Node3D) -> void:
+	var groups := {}  # material -> SurfaceTool
+	var order: Array = []
+	var to_free: Array = []
+	_collect(node, node, Transform3D.IDENTITY, groups, order, to_free)
+	if to_free.is_empty():
+		return
+	var mesh := ArrayMesh.new()
+	var mats: Array = []
+	for e in order:
+		var st: SurfaceTool = groups[e[0]]
+		mesh = st.commit(mesh)
+		mats.append(e[1])
+	for n in to_free:
+		n.get_parent().remove_child(n)
+		n.free()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	for i in mats.size():
+		mi.set_surface_override_material(i, mats[i])
+	node.add_child(mi)
+
+static func _collect(root: Node3D, n: Node, xf: Transform3D, groups: Dictionary, order: Array, to_free: Array) -> void:
+	for c in n.get_children():
+		if not (c is Node3D):
+			continue
+		var cx: Transform3D = xf * (c as Node3D).transform
+		if c is MeshInstance3D and c.mesh != null:
+			var mt: Material = c.material_override
+			for s in c.mesh.get_surface_count():
+				# Meshes only merge cleanly with others of the same vertex format.
+				var arrs: Array = c.mesh.surface_get_arrays(s)
+				var fmt := 0
+				for ai in [Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TANGENT, Mesh.ARRAY_COLOR]:
+					if arrs[ai] != null:
+						fmt |= 1 << ai
+				var key := "%d:%d" % [mt.get_instance_id(), fmt]
+				if not groups.has(key):
+					var st := SurfaceTool.new()
+					st.begin(Mesh.PRIMITIVE_TRIANGLES)
+					groups[key] = st
+					order.append([key, mt])
+				groups[key].append_from(c.mesh, s, cx)
+			to_free.append(c)
+		else:
+			_collect(root, c, cx, groups, order, to_free)
+
+## Five-pointed star in the XY plane, facing +Z, as a thin prism. Rotate it into place.
+static func star(parent: Node3D, r: float, pos: Vector3, rot_deg: Vector3, m: Material) -> MeshInstance3D:
+	var pts := PackedVector2Array()
+	for i in 10:
+		var a := PI * 0.5 + TAU * i / 10.0
+		var rr := r if i % 2 == 0 else r * 0.382
+		pts.append(Vector2(cos(a) * rr, sin(a) * rr))
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation_degrees = rot_deg
+	parent.add_child(holder)
+	# prism() extrudes a (z, y) profile along X; turn it so the star faces +Z.
+	var mi := prism(holder, pts, -0.004, 0.004, m)
+	mi.rotation_degrees = Vector3(0, -90, 0)
+	return mi
