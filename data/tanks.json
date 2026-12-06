@@ -71,20 +71,25 @@
         ]
       },
       "model": {
-        "hull_length": 5.9,
-        "hull_width": 2.6,
-        "lower_width": 1.8,
-        "hull_height": 1.6,
-        "clearance": 0.45,
-        "turret_width": 1.9,
-        "turret_length": 2.0,
-        "turret_height": 0.85,
-        "turret_z": 0.1,
-        "barrel_length": 3.0,
+        "hull_length": 5.7,
+        "hull_width": 2.62,
+        "lower_width": 1.72,
+        "hull_height": 1.45,
+        "clearance": 0.43,
+        "turret_width": 1.95,
+        "turret_length": 2.15,
+        "turret_height": 0.77,
+        "turret_z": -0.35,
+        "barrel_length": 2.45,
         "color": [
           0.36,
           0.37,
           0.24
+        ],
+        "nose_frac": 0.42,
+        "gun_pivot": [
+          0.42,
+          -0.95
         ]
       },
       "ammo_fire_chance": 0.06
@@ -161,18 +166,23 @@
       "model": {
         "hull_length": 6.1,
         "hull_width": 3.0,
-        "lower_width": 2.2,
-        "hull_height": 1.3,
+        "lower_width": 2.0,
+        "hull_height": 1.22,
         "clearance": 0.4,
-        "turret_width": 2.1,
-        "turret_length": 2.4,
+        "turret_width": 2.05,
+        "turret_length": 2.5,
         "turret_height": 0.8,
-        "turret_z": -0.5,
-        "barrel_length": 4.6,
+        "turret_z": -0.65,
+        "barrel_length": 3.4,
         "color": [
           0.29,
           0.35,
           0.22
+        ],
+        "nose_frac": 0.45,
+        "gun_pivot": [
+          0.42,
+          -1.12
         ]
       },
       "ammo_fire_chance": 0.14
@@ -247,20 +257,25 @@
         ]
       },
       "model": {
-        "hull_length": 6.9,
-        "hull_width": 3.3,
-        "lower_width": 2.4,
-        "hull_height": 1.55,
-        "clearance": 0.55,
+        "hull_length": 6.86,
+        "hull_width": 3.27,
+        "lower_width": 2.0,
+        "hull_height": 1.39,
+        "clearance": 0.56,
         "turret_width": 2.2,
-        "turret_length": 2.6,
-        "turret_height": 0.85,
-        "turret_z": -0.2,
-        "barrel_length": 5.6,
+        "turret_length": 2.55,
+        "turret_height": 0.82,
+        "turret_z": -0.15,
+        "barrel_length": 4.25,
         "color": [
           0.62,
           0.55,
           0.36
+        ],
+        "nose_frac": 0.32,
+        "gun_pivot": [
+          0.42,
+          -1.08
         ]
       },
       "ammo_fire_chance": 0.12

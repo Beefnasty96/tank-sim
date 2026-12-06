@@ -142,11 +142,13 @@ func _build_environment() -> void:
 	e.fog_light_color = Color(0.72, 0.75, 0.78)
 	e.fog_density = 0.00035
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.ambient_light_energy = 0.6
+	e.tonemap_exposure = 0.85
 	env.environment = e
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, -35, 0)
-	sun.light_energy = 1.1
+	sun.light_energy = 0.95
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 150.0
 	add_child(sun)
@@ -487,7 +489,7 @@ func _open_viewer() -> void:
 		world_root.queue_free()
 		world_root = null
 	var layer := Control.new()
-	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(layer)
 	viewer = ViewerScript.new()
@@ -614,7 +616,7 @@ func _build_ui() -> void:
 	ui = CanvasLayer.new()
 	add_child(ui)
 	menu_label = Label.new()
-	menu_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	menu_label.add_theme_font_size_override("font_size", 28)
@@ -623,45 +625,46 @@ func _build_ui() -> void:
 	ui.add_child(menu_label)
 
 	hud_root = Control.new()
-	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(hud_root)
 	info_label = _hud_label(20)
-	info_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	info_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	info_label.position = Vector2(20, -110)
 	info_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	log_label = _hud_label(15)
 	log_label.position = Vector2(20, 14)
 	crew_label = _hud_label(17)
-	crew_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	crew_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	crew_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	crew_label.position = Vector2(-20, 14)
 	crew_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	radio_label = _hud_label(22)
-	radio_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	radio_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	radio_label.position = Vector2(0, 110)
+	radio_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	radio_label.offset_top = 110
+	radio_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	radio_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	radio_label.add_theme_color_override("font_color", Color(0.75, 1.0, 0.75))
 	loader_label = _hud_label(34)
-	loader_label.set_anchors_preset(Control.PRESET_CENTER)
-	loader_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	loader_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	loader_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	loader_label.offset_top = 200
 	loader_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	loader_label.position = Vector2(0, 80)
+	loader_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	help_label = _hud_label(15)
-	help_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	help_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	help_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	help_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	help_label.position = Vector2(-20, -60)
 	help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	center_label = _hud_label(40)
-	center_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	crosshair = _hud_label(28)
 	crosshair.text = "+"
-	crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	marker = _hud_label(22)
 	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	marker.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))

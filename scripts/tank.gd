@@ -124,7 +124,10 @@ func _plate(parent: Node3D, zone: String, a: Vector3, b: Vector3, width: float, 
 func _armor_angle(zone: String) -> float:
 	return deg_to_rad(float(data["armor"][zone]["angle_deg"]))
 
+var visuals: Array[Node3D] = []
+
 func _build() -> void:
+	var detailed := TankModels.has_model(tank_id)
 	var c: Array = model["color"]
 	var base_col := Color(c[0], c[1], c[2])
 	var hull_mat := _mat(base_col)
@@ -153,7 +156,7 @@ func _build() -> void:
 	var Z := Vector3.BACK  # +Z is the rear; the tank faces -Z
 
 	# Side profile of the front: upper glacis leans back, lower plate leans under.
-	var hl := H * 0.42
+	var hl := H * float(model.get("nose_frac", 0.42))
 	var hu := H - hl
 	var du := minf(hu * tan(_armor_angle("hull_front_upper")), L * 0.3)
 	var dl := minf(hl * tan(_armor_angle("hull_front_lower")), L * 0.15)
@@ -178,6 +181,8 @@ func _build() -> void:
 			Vector3(s * WL * 0.5, cl + hs, side_z), side_len, Z, o, hull_mat)
 		_plate(hull, "hull_side_upper", Vector3(s * W * 0.5, cl + hs, side_z),
 			Vector3(s * (W * 0.5 - inset), top, side_z), side_len, Z, o, hull_mat)
+		if detailed:
+			continue
 		# Track run (visual only).
 		var trk := MeshInstance3D.new()
 		var tm := BoxMesh.new()
@@ -214,13 +219,23 @@ func _build() -> void:
 	gun_pivot = Node3D.new()
 	gun_pivot.name = "Gun"
 	gun_pivot.position = Vector3(0, th * 0.5, tfront + tf * 0.5)
+	if model.has("gun_pivot"):
+		gun_pivot.position = Vector3(0, float(model["gun_pivot"][0]), float(model["gun_pivot"][1]))
 	turret.add_child(gun_pivot)
 	var mw := tw * 0.42
 	var mh := th * 0.72
 	_plate(gun_pivot, "mantlet", Vector3(0, -mh * 0.5, -0.12), Vector3(0, mh * 0.5, -0.12), mw, X, -Z, turret_mat)
+	var bl: float = model["barrel_length"]
+	muzzle = Node3D.new()
+	muzzle.position = Vector3(0, 0, -bl - (0.0 if detailed else 0.2))
+	gun_pivot.add_child(muzzle)
+	if detailed:
+		for p in plates:
+			p.get_child(1).visible = false
+		TankModels.build(self)
+		return
 	var barrel := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	var bl: float = model["barrel_length"]
 	var cal := float(data["gun"]["caliber_mm"]) / 1000.0
 	cyl.top_radius = cal * 0.9
 	cyl.bottom_radius = cal * 1.3
@@ -230,9 +245,13 @@ func _build() -> void:
 	barrel.rotation_degrees = Vector3(-90, 0, 0)
 	barrel.position = Vector3(0, 0, -bl * 0.5 - 0.15)
 	gun_pivot.add_child(barrel)
-	muzzle = Node3D.new()
-	muzzle.position = Vector3(0, 0, -bl - 0.2)
-	gun_pivot.add_child(muzzle)
+
+## Viewer helper: show the armor plates (hit zones) instead of the detailed model.
+func set_armor_view(on: bool) -> void:
+	for p in plates:
+		p.get_child(1).visible = on or visuals.is_empty()
+	for v in visuals:
+		v.visible = not on
 
 # ---------------------------------------------------------------- simulation
 

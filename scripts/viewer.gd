@@ -74,7 +74,7 @@ func _build_ui(parent: Control) -> void:
 	title.add_theme_constant_override("outline_size", 8)
 	parent.add_child(title)
 	hint = Label.new()
-	hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	hint.offset_top = -44
 	hint.offset_left = 20
 	hint.add_theme_font_size_override("font_size", 15)
@@ -164,6 +164,7 @@ static func armor_color(eff_mm: float) -> Color:
 	return Color(0.2, 0.75, 0.25).lerp(Color(0.2, 0.45, 0.95), (t - 0.85) / 0.15)
 
 func _apply_armor_view() -> void:
+	tank.set_armor_view(armor_view)
 	for p in tank.plates:
 		var mesh: MeshInstance3D = p.get_child(1)
 		if not p.has_meta("orig_mat"):
