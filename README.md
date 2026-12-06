@@ -6,7 +6,7 @@ A 3D tank battle simulator for the AYN Thor (Android), built with Godot 4.3. Tan
 
 Get the newest APK from [Releases](https://github.com/Beefnasty96/tank-sim/releases). Open the page on the Thor, download the `.apk` under the latest release and install it. New versions install over old ones.
 
-To make a new release, push a version tag (for example `git tag v0.4 && git push origin v0.4`). The "Build and release APK" GitHub Action builds the APK and publishes it. `android/debug.keystore` is a debug-only signing key (password `android`) kept in the repo so every build has the same signature.
+Every push to `main` builds the APK in GitHub Actions. Bumping `version/name` in `export_presets.cfg` (for example to `0.4`) publishes it as release `v0.4`. `android/debug.keystore` is a debug-only signing key (password `android`) kept in the repo so every build has the same signature.
 
 ## Playing
 

@@ -1,9 +1,10 @@
 name: Build and release APK
 
-# Push a tag like v0.4 to build the Android APK and publish it as a GitHub Release.
+# Every push to main builds the Android APK. When version/name in export_presets.cfg is new
+# (no release with that tag yet), the APK is published as GitHub Release v<version>.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +18,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -oP '^version/name="\K[^"]+' export_presets.cfg)
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"; echo "Release v$V already exists, build only."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"; echo "Will publish v$V."
+          fi
 
       - name: Install Godot and Android export templates
         run: |
@@ -53,7 +67,7 @@ jobs:
 
       - name: Export APK
         run: |
-          NAME=${GITHUB_REF_NAME//\//-}
+          NAME=${{ steps.version.outputs.tag }}
           mkdir -p build
           godot --headless --path . --export-debug "Android" "build/tank-sim-${NAME}.apk" || true
           ls -la build
@@ -61,9 +75,12 @@ jobs:
           "$APKSIGNER" verify --verbose build/*.apk
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.version.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Tank Sim ${{ steps.version.outputs.tag }}
           files: build/*.apk
           prerelease: true
           generate_release_notes: true
