@@ -269,10 +269,7 @@
           0.36
         ],
         "nose_frac": 0.32,
-        "gun_pivot": [
-          0.42,
-          -1.08
-        ]
+        "gun_pivot": [0.42, -1.2]
       },
       "ammo_fire_chance": 0.12
     }

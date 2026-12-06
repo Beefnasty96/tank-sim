@@ -383,32 +383,60 @@ static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 
 static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 	var roof := 1.95
-	K.prism(hull, PackedVector2Array([Vector2(-3.43, 1.0), Vector2(-2.8, 0.56), Vector2(3.0, 0.56),
-		Vector2(3.3, 1.12)]), -1.0, 1.0, m["base"])
-	# Upper hull: 55° glacis, flat roof and engine deck, rear plate undercut at 30°.
-	var prof := PackedVector2Array([Vector2(-3.43, 1.0), Vector2(-2.07, roof), Vector2(3.05, roof), Vector2(3.4, 1.12)])
-	K.prism(hull, prof, -1.18, 1.18, m["base"])
+	var fy := 1.08  # fender line where the sloped side plates start
+	var hwb := 1.6
+	var slope := tan(deg_to_rad(30.0))  # upper side plates lean 30° inward
+	K.prism(hull, PackedVector2Array([Vector2(-3.43, fy), Vector2(-2.8, 0.56), Vector2(3.0, 0.56),
+		Vector2(3.4, fy)]), -1.0, 1.0, m["base"])
+	# Upper hull lofted front to rear: long 55° glacis, flat roof and engine deck, rear plate
+	# undercut 30°, sides sloped 30°. Each slice is a trapezoid so the plates meet in real edges.
+	var slices := [[-3.45, fy + 0.02], [-2.07, roof], [3.05, roof], [3.42, fy + 0.02]]
+	var urings := []
+	for sl in slices:
+		var top: float = sl[1]
+		var hwt: float = hwb - (top - fy) * slope
+		urings.append([-float(sl[0]), PackedVector2Array([Vector2(-hwb, fy), Vector2(hwb, fy),
+			Vector2(hwt, top), Vector2(-hwt, top)])])
+	var up := Node3D.new()
+	up.rotation_degrees = Vector3(-90, 0, 0)
+	hull.add_child(up)
+	K.loft(up, urings, m["base"], false)
 	for s in [-1.0, 1.0]:
-		K.box(hull, Vector3(0.05, 0.95, 5.0), Vector3(s * 1.42, 1.53, 0.48), m["base"], Vector3(0, 0, -s * 30.0))
-		K.box(hull, Vector3(0.55, 0.04, 6.3), Vector3(s * 1.4, 1.1, 0.0), m["base"])
-	# Bow MG ball (right), driver's periscope, tow shackles, headlight.
-	K.sphere(hull, 0.15, 0.3, Vector3(0.55, 1.5, -2.73), m["dark"])
-	_mg(hull, Vector3(0.55, 1.5, -2.87), 0.4, m["metal"])
+		K.box(hull, Vector3(0.62, 0.03, 6.6), Vector3(s * 1.36, fy - 0.01, 0.0), m["base"])  # fender
+		K.box(hull, Vector3(0.62, 0.03, 0.5), Vector3(s * 1.36, fy + 0.05, -3.5), m["base"], Vector3(-12, 0, 0))
+		# Lower side plates run past the nose as "ears" carrying the tow shackles.
+		K.box(hull, Vector3(0.07, 0.42, 0.45), Vector3(s * 0.97, 0.88, -3.45), m["base"])
+		K.cyl(hull, 0.08, 0.08, 0.08, Vector3(s * 0.97, 0.86, -3.53), m["dark"], Vector3(0, 0, 90), 10)
+		# Spare track links on the rear side plates.
+		for i in 4:
+			K.box(hull, Vector3(0.05, 0.3, 0.17), Vector3(s * (hwb - 0.42 * slope + 0.03), fy + 0.42, 1.6 + i * 0.19), m["track"], Vector3(0, 0, -s * 30.0))
+	# Glacis details in a frame lying on the plate (+Z up the plate, +Y outward normal).
+	var gl := Node3D.new()
+	gl.position = Vector3(0, fy, -3.43)
+	gl.rotation_degrees = Vector3(-rad_to_deg(atan2(roof - fy, 3.43 - 2.07)), 0, 0)
+	hull.add_child(gl)
+	K.sphere(gl, 0.16, 0.22, Vector3(0.55, 0.02, 0.95), m["dark"], true)  # bow MG ball (Kugelblende)
+	K.box(gl, Vector3(0.3, 0.04, 0.06), Vector3(-0.55, 0.02, 0.62), m["dark"])  # tow cable clamps
+	K.box(gl, Vector3(0.3, 0.04, 0.06), Vector3(0.55, 0.02, 0.4), m["dark"])
+	_mg(hull, Vector3(0.55, 1.62, -2.75), 0.4, m["metal"])
+	K.cyl(hull, 0.09, 0.1, 0.14, Vector3(-0.85, roof - 0.12, -2.25), m["dark"], Vector3(-55, 0, 0))  # Bosch light
+	# Driver's and radio operator's periscopes and hatches on the roof ahead of the turret.
 	_periscope(hull, Vector3(-0.55, roof + 0.05, -1.85), m)
 	_periscope(hull, Vector3(0.55, roof + 0.05, -1.85), m)
 	for x in [-0.55, 0.55]:
 		K.cyl(hull, 0.3, 0.3, 0.05, Vector3(x, roof + 0.02, -1.45), m["dark"])
-	for x in [-0.9, 0.9]:
-		K.box(hull, Vector3(0.1, 0.2, 0.2), Vector3(x, 0.95, -3.45), m["dark"])
-	K.cyl(hull, 0.08, 0.09, 0.12, Vector3(-0.8, 1.72, -2.42), m["dark"], Vector3(-55, 0, 0))
-	# Engine deck: two round fan housings, radiator grilles; twin exhausts on the rear plate.
+	# Engine deck: two round fan housings, armoured radiator grilles; twin exhausts with
+	# cooling shrouds and a stowage box between them on the rear plate.
 	for x in [-0.75, 0.75]:
 		K.cyl(hull, 0.34, 0.36, 0.06, Vector3(x, roof + 0.03, 1.95), m["dark"])
-		K.box(hull, Vector3(0.6, 0.04, 0.9), Vector3(x, roof + 0.02, 2.7), m["dark"])
-	K.box(hull, Vector3(0.75, 0.04, 1.2), Vector3(0, roof + 0.02, 1.05), m["dark"])
+		K.box(hull, Vector3(0.62, 0.04, 0.9), Vector3(x, roof + 0.02, 2.65), m["dark"])
+		K.box(hull, Vector3(0.62, 0.04, 0.55), Vector3(x, roof + 0.02, 1.2), m["dark"])
+	K.box(hull, Vector3(0.6, 0.04, 1.1), Vector3(0, roof + 0.02, 1.4), m["base"])
 	for x in [-0.42, 0.42]:
-		K.cyl(hull, 0.075, 0.075, 0.95, Vector3(x, 1.55, 3.42), m["metal"])
-		K.cyl(hull, 0.11, 0.1, 0.15, Vector3(x, 1.12, 3.42), m["metal"])
+		K.cyl(hull, 0.075, 0.075, 0.95, Vector3(x, 1.6, 3.4), m["metal"])
+		K.cyl(hull, 0.12, 0.12, 0.35, Vector3(x, 1.25, 3.4), m["dark"])
+	for x in [-1.0, 1.0]:
+		K.box(hull, Vector3(0.55, 0.42, 0.3), Vector3(x, 1.28, 3.38), m["base"], Vector3(-30, 0, 0))  # stowage bins
 	# Side skirts (Schürzen): separate plates hung from a rail.
 	for s in [-1.0, 1.0]:
 		K.box(hull, Vector3(0.04, 0.04, 5.6), Vector3(s * 1.71, 1.12, 0.1), m["dark"])
@@ -429,11 +457,12 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	var top := PackedVector2Array([Vector2(-2.6, 1.0), Vector2(-1.0, 0.98), Vector2(1.0, 0.97), Vector2(2.6, 0.95)])
 	_tracks(hull, tx, 0.66, _track_path(-3.0, 0.82, 0.44, 3.05, 0.6, 0.39, top, -2.55, 2.6), m)
 
-	# Turret: welded, sides sloped 25°, rounded front plate, flat roof.
+	# Turret: narrow curved front plate, sides sloped 25° that widen toward the rear,
+	# roof dropping slightly toward the front.
 	var rings := [
-		[0.0, K.outline(1.0, 1.12, 1.15, 1.4, 6.0, 32, 0.0, 3.0)],
-		[0.78, K.outline(0.68, 0.78, 1.0, 1.25, 6.0, 32, 0.0, 3.0)],
-		[0.82, K.outline(0.64, 0.74, 0.96, 1.21, 6.0, 32, 0.0, 3.0)],
+		[0.0, K.outline(0.84, 1.1, 1.05, 1.4, 6.0, 32, 0.0, 2.6)],
+		[0.72, K.outline(0.54, 0.76, 0.96, 1.33, 6.0, 32, 0.0, 2.6)],
+		[0.8, K.outline(0.48, 0.7, 0.9, 1.28, 6.0, 32, 0.0, 2.6)],
 	]
 	K.loft(tur, rings, m["turret"], false)
 	# Commander's cast cupola with seven periscopes and AA ring, loader hatch, rear escape hatch.
@@ -445,14 +474,11 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	K.cyl(tur, 0.44, 0.44, 0.02, Vector3(-0.42, 1.1, 0.5), m["metal"], Vector3.ZERO, 20)
 	K.box(tur, Vector3(0.5, 0.04, 0.55), Vector3(0.38, 0.84, 0.0), m["dark"])
 	K.cyl(tur, 0.25, 0.25, 0.05, Vector3(0, 0.42, 1.34), m["dark"], Vector3(79, 0, 0))
-	# Spare track links on the turret sides.
-	for s in [-1.0, 1.0]:
-		for i in 3:
-			K.box(tur, Vector3(0.04, 0.18, 0.3), Vector3(s * 0.98, 0.35, -0.2 + i * 0.34), m["track"], Vector3(0, 0, -s * 25.0))
 	# Gun: curved "chin" mantlet, 7.5 cm KwK 42 L/70 with double-baffle muzzle brake.
-	K.cyl(gun, 0.38, 0.38, 0.95, Vector3(0, -0.04, -0.05), m["turret"], Vector3(0, 0, 90), 18)
-	K.box(gun, Vector3(0.95, 0.18, 0.35), Vector3(0, -0.36, -0.15), m["turret"])  # chin
-	K.cyl(gun, 0.12, 0.14, 0.45, Vector3(0, 0, -0.6), m["turret"], Vector3(-90, 0, 0))
+	K.cyl(gun, 0.4, 0.4, 1.1, Vector3(0, -0.04, 0.05), m["turret"], Vector3(0, 0, 90), 20)
+	K.box(gun, Vector3(1.1, 0.2, 0.42), Vector3(0, -0.38, -0.05), m["turret"])  # chin
+	K.box(gun, Vector3(0.12, 0.12, 0.1), Vector3(-0.3, 0.12, -0.38), m["dark"])  # gunner's sight port
+	K.cyl(gun, 0.13, 0.16, 0.5, Vector3(0, 0, -0.55), m["turret"], Vector3(-90, 0, 0), 14)
 	_gun_barrel(gun, 3.95, 0.07, 0.05, m["turret"], 0.8)
 	K.cyl(gun, 0.085, 0.085, 0.32, Vector3(0, 0, -4.1), m["dark"], Vector3(-90, 0, 0), 10)
 	K.box(gun, Vector3(0.24, 0.12, 0.06), Vector3(0, 0, -4.02), m["dark"])
