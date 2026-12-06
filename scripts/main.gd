@@ -11,7 +11,22 @@ var autoplay := false
 var tank_ids: Array = []
 var pick_player := 0
 var pick_enemy := 2
+var pick_role := 4  # index into ROLE_CHOICES
 var menu_row := 0
+const ROLE_CHOICES := ["commander", "gunner", "driver", "loader", "random"]
+var role := "gunner"
+var player_ai  # AI crew of the player's tank
+var free_look_yaw := 0.0
+var free_look_pitch := -0.15
+var callout_timer := 0.0
+var last_callout := ""
+# Loader minigame
+var load_steps: Array = []
+var load_step := 0
+var load_wait := 0.0
+var load_choice := 0
+var loading := false
+const LOAD_PROMPTS := {"A": "Grab the round  [A]", "X": "Ram it home  [X]", "B": "Close the breech  [B]"}
 
 var player
 var enemy
@@ -32,6 +47,10 @@ var log_label: Label
 var center_label: Label
 var crosshair: Label
 var marker: Label
+var crew_label: Label
+var radio_label: Label
+var loader_label: Label
+var help_label: Label
 var log_lines: Array[String] = []
 
 func _ready() -> void:
@@ -90,6 +109,14 @@ func _setup_inputs() -> void:
 	_add_action("pick_left", [_key(KEY_LEFT), _btn(JOY_BUTTON_DPAD_LEFT)])
 	_add_action("pick_right", [_key(KEY_RIGHT), _btn(JOY_BUTTON_DPAD_RIGHT)])
 	_add_action("pick_ok", [_key(KEY_ENTER), _key(KEY_SPACE), _btn(JOY_BUTTON_A)])
+	# Crew actions: face buttons (loader prompts, commander orders) and D-pad orders.
+	_add_action("btn_a", [_key(KEY_1), _btn(JOY_BUTTON_A)])
+	_add_action("btn_b", [_key(KEY_2), _btn(JOY_BUTTON_B)])
+	_add_action("btn_x", [_key(KEY_3), _btn(JOY_BUTTON_X)])
+	_add_action("order_advance", [_key(KEY_I), _btn(JOY_BUTTON_DPAD_UP)])
+	_add_action("order_reverse", [_key(KEY_K), _btn(JOY_BUTTON_DPAD_DOWN)])
+	_add_action("order_left", [_key(KEY_J), _btn(JOY_BUTTON_DPAD_LEFT)])
+	_add_action("order_right", [_key(KEY_L), _btn(JOY_BUTTON_DPAD_RIGHT)])
 
 # ---------------------------------------------------------------- world
 
@@ -187,6 +214,7 @@ func _start_battle() -> void:
 	ais.clear()
 	log_lines.clear()
 	battle_time = 0.0
+	loading = false
 	player = TankScript.new()
 	player.setup(tank_ids[pick_player], 0)
 	world_root.add_child(player)
@@ -198,9 +226,16 @@ func _start_battle() -> void:
 	enemy.rotation.y = PI
 	player.knocked_out.connect(_on_knocked_out)
 	enemy.knocked_out.connect(_on_knocked_out)
+	player.crew_hit.connect(_on_player_crew_hit)
 	ais.append(AIDriver.new(enemy, player))
+	player_ai = AIDriver.new(player, enemy)
+	ais.append(player_ai)
+	role = ROLE_CHOICES[pick_role]
+	if role == "random":
+		role = ["commander", "gunner", "driver", "loader"][randi() % 4]
 	if autoplay:
-		ais.append(AIDriver.new(player, enemy))
+		role = "ai"
+	_assign_role(role, true)
 	state = State.BATTLE
 	menu_label.visible = false
 	hud_root.visible = true
@@ -208,19 +243,63 @@ func _start_battle() -> void:
 	_log("%s vs %s. Range about %d m." % [player.display_name, enemy.display_name,
 		int(player.global_position.distance_to(enemy.global_position))])
 
+## Puts the player at a crew station and hands every other station to the AI crew.
+func _assign_role(r: String, first: bool) -> void:
+	role = r
+	player_ai.do_drive = r != "driver"
+	player_ai.do_gun = r != "gunner"
+	player_ai.player_commands = r == "commander"
+	player.manual_loading = r == "loader"
+	player_ai.order = AIDriver.Order.NONE
+	if r == "commander":
+		player_ai.order = AIDriver.Order.HALT
+		free_look_yaw = player.rotation.y
+	if r != "ai":
+		var who: String = player.crew[r]["name"]
+		var msg := "You are %s, the %s." % [who, player.ROLE_NAMES[r].to_lower()]
+		_radio(msg if first else "You take over as %s, the %s." % [who, player.ROLE_NAMES[r].to_lower()])
+		help_label.text = _role_help(r)
+
+func _role_help(r: String) -> String:
+	match r:
+		"gunner":
+			return "GUNNER: right stick aim, R2 fire, L2 sight, Y ammo. The AI drives and loads."
+		"driver":
+			return "DRIVER: left stick drive. Halt when the commander calls it so the gunner can fire. L2 vision port."
+		"loader":
+			return "LOADER: press the buttons shown to load. D-pad left/right picks the round. The AI drives and shoots."
+		"commander":
+			return "COMMANDER: right stick look, R2 point out target, L2 binoculars.\nD-pad: up advance, down reverse, left/right turn 45°.  A halt, B angle hull, Y ammo."
+	return ""
+
+func _on_player_crew_hit(_t, r: String, who: String) -> void:
+	_radio("%s, our %s, is hit!" % [who, player.ROLE_NAMES[r].to_lower()])
+	if r != role or not player.alive:
+		return
+	# You were wounded. A crewmate moves into your seat and you carry on as them.
+	for nr in ["radio", "loader", "commander", "gunner", "driver"]:
+		if nr != r and player.crew_ok(nr):
+			var mover: String = player.crew[nr]["name"]
+			player.crew[r] = {"name": mover, "ok": true}
+			player.crew[nr] = {"name": "(moved to %s)" % player.ROLE_NAMES[r].to_lower(), "ok": false, "moved": true}
+			_radio("You're hit! %s takes your place. You now play as %s, the %s." % [mover, mover, player.ROLE_NAMES[r].to_lower()])
+			return
+
 func _on_knocked_out(t) -> void:
 	if state != State.BATTLE:
 		return
 	state = State.OVER
+	loading = false
 	var won: bool = t == enemy
 	center_label.text = ("VICTORY\n%s knocked out" if won else "DEFEAT\nYour %s was knocked out") % t.display_name
 	center_label.text += "\n\nPress Start for the menu"
 	if autoplay:
-		print("RESULT: %s after %.0f s" % ["player won" if won else "enemy won", battle_time])
+		print("RESULT: %s after %.0f s, crew lost: player %d, enemy %d" % ["player won" if won else "enemy won",
+			battle_time, player.crew_out_count(), enemy.crew_out_count()])
 		get_tree().create_timer(1.0).timeout.connect(get_tree().quit)
 
 func report_hit(info: Dictionary) -> void:
-	var who: String = "You" if info["shooter"] == player else "Enemy"
+	var who: String = "We" if info["shooter"] == player else "Enemy"
 	var r := Ballistics.result_name(info["result"]).to_upper()
 	var line := "%s hit %s %s at %d m: %s (%.0f mm pen vs %.0f mm effective, %.0f° angle)" % [
 		who, info["target"].display_name, info["zone"].replace("_", " "), int(info["range_m"]), r,
@@ -233,9 +312,17 @@ func _log(line: String) -> void:
 	if autoplay:
 		print("[%.1fs] %s" % [battle_time, line])
 	log_lines.append(line)
-	while log_lines.size() > 5:
+	while log_lines.size() > 4:
 		log_lines.pop_front()
 	log_label.text = "\n".join(log_lines)
+
+func _radio(line: String) -> void:
+	if line == last_callout:
+		return
+	last_callout = line
+	if autoplay:
+		print("[%.1fs] RADIO %s" % [battle_time, line])
+	radio_label.text = line
 
 # ---------------------------------------------------------------- per frame
 
@@ -250,14 +337,89 @@ func _physics_process(delta: float) -> void:
 			print("RESULT: timeout, no knock-out")
 			get_tree().quit()
 		return
-	if state == State.BATTLE and player.alive:
-		player.throttle = Input.get_axis("drive_back", "drive_fwd")
-		player.steer = Input.get_axis("turn_left", "turn_right")
-		player.turret_input = Input.get_axis("turret_left", "turret_right")
-		player.gun_input = Input.get_axis("gun_down", "gun_up")
-		player.want_fire = Input.is_action_pressed("fire")
-		aim_mode = Input.is_action_pressed("zoom")
-		player.aim_slow = aim_mode
+	if state != State.BATTLE or not player.alive:
+		return
+	aim_mode = Input.is_action_pressed("zoom")
+	match role:
+		"driver":
+			player.throttle = Input.get_axis("drive_back", "drive_fwd")
+			player.steer = Input.get_axis("turn_left", "turn_right")
+		"gunner":
+			player.turret_input = Input.get_axis("turret_left", "turret_right")
+			player.gun_input = Input.get_axis("gun_down", "gun_up")
+			player.want_fire = Input.is_action_pressed("fire")
+			player.aim_slow = aim_mode
+		"commander":
+			var look := Vector2(Input.get_axis("turret_left", "turret_right"), Input.get_axis("gun_down", "gun_up"))
+			var rate := 0.5 if aim_mode else 1.6
+			free_look_yaw -= look.x * rate * delta
+			free_look_pitch = clampf(free_look_pitch + look.y * rate * 0.5 * delta, -0.5, 0.35)
+	_crew_callouts(delta)
+	_loader_game(delta)
+
+## The AI commander talks to whoever the player is.
+func _crew_callouts(delta: float) -> void:
+	callout_timer -= delta
+	if callout_timer > 0.0 or role == "commander":
+		return
+	callout_timer = 1.0
+	if not enemy.alive:
+		return
+	var ai = player_ai
+	var cmd: String = "Commander" if player.crew_ok("commander") else "Gunner"
+	if ai.has_los:
+		var spot := "%s: Enemy tank, %d o'clock, %d metres!" % [cmd, ai.clock_position(), int(round(ai.dist / 50.0) * 50)]
+		if role == "driver" and absf(player.speed) > 1.0 and player.reload_left <= 0.5:
+			_radio(spot + "  Driver, short halt!")
+		elif role == "driver" and player.reload_left > 2.0 and absf(player.speed) < 0.5:
+			_radio("%s: Shot's away. Driver, move!" % cmd)
+		elif role == "loader" and player.reload_left > 0.0:
+			_radio("%s: Load %s! Hurry!" % [cmd, player.current_ammo()["name"]])
+		else:
+			_radio(spot)
+	elif ai.no_los_time > 4.0:
+		_radio("%s: Lost sight of him. Enemy last seen %d o'clock." % [cmd, ai.clock_position()])
+
+## Loader station: each round takes three button presses with real handling time between them.
+func _loader_game(delta: float) -> void:
+	if role != "loader":
+		loader_label.text = ""
+		return
+	var ammo_ids: Array = player.ammo_ids
+	if player.reload_left <= 0.0:
+		loading = false
+		loader_label.text = "Loaded: %s\n(D-pad left/right to choose the next round: %s)" % [
+			player.current_ammo()["name"], TankDB.ammo(ammo_ids[load_choice])["name"]]
+		return
+	if not loading:
+		loading = true
+		load_steps = ["A", "X", "B"]
+		load_step = 0
+		load_wait = player.reload_time() * 0.22 * player.loader_factor()
+	if load_wait > 0.0:
+		load_wait -= delta
+		loader_label.text = "Loading %s...\n%s" % [TankDB.ammo(ammo_ids[load_choice])["name"], "▮".repeat(load_step) + "▯".repeat(3 - load_step)]
+		return
+	var want: String = load_steps[load_step]
+	loader_label.text = "LOADER\n" + LOAD_PROMPTS[want]
+	var pressed := ""
+	for b in ["A", "B", "X"]:
+		if Input.is_action_just_pressed("btn_" + b.to_lower()):
+			pressed = b
+	if pressed == "":
+		return
+	if pressed != want:
+		load_wait = 0.7  # fumbled it
+		_radio("Fumbled the round!")
+		return
+	load_step += 1
+	if load_step >= load_steps.size():
+		player.ammo_index = load_choice
+		player.reload_left = 0.0
+		loading = false
+		_radio("Loader: %s up!" % player.current_ammo()["name"])
+	else:
+		load_wait = player.reload_time() * 0.22 * player.loader_factor()
 
 func _process(delta: float) -> void:
 	if state == State.MENU:
@@ -271,34 +433,84 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if state == State.MENU:
-		if event.is_action_pressed("pick_up"):
-			menu_row = (menu_row + 2) % 3
-		elif event.is_action_pressed("pick_down"):
-			menu_row = (menu_row + 1) % 3
-		elif event.is_action_pressed("pick_left") or event.is_action_pressed("pick_right"):
-			var d := 1 if event.is_action_pressed("pick_right") else -1
-			if menu_row == 0:
-				pick_player = posmod(pick_player + d, tank_ids.size())
-			elif menu_row == 1:
-				pick_enemy = posmod(pick_enemy + d, tank_ids.size())
-		elif event.is_action_pressed("pick_ok") and menu_row == 2:
-			_start_battle()
-			return
-		elif event.is_action_pressed("pick_ok"):
-			menu_row = 2
-		_show_menu()
+		_menu_input(event)
 		return
 	if event.is_action_pressed("menu"):
 		_show_menu()
-	elif event.is_action_pressed("switch_ammo") and state == State.BATTLE:
+		return
+	if state != State.BATTLE or not player.alive:
+		return
+	if role == "loader":
+		if event.is_action_pressed("pick_left") or event.is_action_pressed("pick_right"):
+			var d := 1 if event.is_action_pressed("pick_right") else -1
+			load_choice = posmod(load_choice + d, player.ammo_ids.size())
+		return
+	if event.is_action_pressed("switch_ammo") and role in ["gunner", "commander"]:
 		player.cycle_ammo()
-		_log("Loading " + player.current_ammo()["name"])
+		load_choice = player.ammo_index
+		_log("Loader, load %s!" % player.current_ammo()["name"])
+	if role == "commander":
+		var orders := {"order_advance": AIDriver.Order.ADVANCE, "order_reverse": AIDriver.Order.REVERSE,
+			"order_left": AIDriver.Order.TURN_LEFT, "order_right": AIDriver.Order.TURN_RIGHT,
+			"btn_a": AIDriver.Order.HALT, "btn_b": AIDriver.Order.ANGLE}
+		var words := {AIDriver.Order.ADVANCE: "Driver, advance!", AIDriver.Order.REVERSE: "Driver, reverse!",
+			AIDriver.Order.TURN_LEFT: "Driver, left 45!", AIDriver.Order.TURN_RIGHT: "Driver, right 45!",
+			AIDriver.Order.HALT: "Driver, halt!", AIDriver.Order.ANGLE: "Driver, angle the hull to the enemy!"}
+		for a in orders:
+			if event.is_action_pressed(a):
+				player_ai.give_order(orders[a])
+				_radio("You: " + words[orders[a]])
+		if event.is_action_pressed("fire"):
+			var dir := -camera.global_transform.basis.z
+			player_ai.designate(dir)
+			var off := rad_to_deg(Vector3(dir.x, 0, dir.z).normalized().angle_to(
+				(enemy.global_position - player.global_position) * Vector3(1, 0, 1)))
+			_radio("You: Gunner, tank, %s!" % ("there" if off < 12.0 else "that direction"))
+
+func _menu_input(event: InputEvent) -> void:
+	var rows := 4
+	if event.is_action_pressed("pick_up"):
+		menu_row = (menu_row + rows - 1) % rows
+	elif event.is_action_pressed("pick_down"):
+		menu_row = (menu_row + 1) % rows
+	elif event.is_action_pressed("pick_left") or event.is_action_pressed("pick_right"):
+		var d := 1 if event.is_action_pressed("pick_right") else -1
+		match menu_row:
+			0: pick_player = posmod(pick_player + d, tank_ids.size())
+			1: pick_role = posmod(pick_role + d, ROLE_CHOICES.size())
+			2: pick_enemy = posmod(pick_enemy + d, tank_ids.size())
+	elif event.is_action_pressed("pick_ok") and menu_row == 3:
+		_start_battle()
+		return
+	elif event.is_action_pressed("pick_ok"):
+		menu_row = 3
+	_show_menu()
 
 func _update_camera() -> void:
 	if not is_instance_valid(player):
 		return
 	var dir: Vector3 = player.barrel_dir()
-	if aim_mode:
+	var hull_fwd: Vector3 = -player.global_transform.basis.z
+	match role:
+		"commander":
+			var look := Vector3(-sin(free_look_yaw), 0, -cos(free_look_yaw)).rotated(
+				Vector3(-sin(free_look_yaw), 0, -cos(free_look_yaw)).cross(Vector3.UP).normalized(), free_look_pitch)
+			if aim_mode:
+				camera.fov = lerpf(camera.fov, 9.0, 0.25)  # binoculars
+				camera.global_position = player.turret.global_position + Vector3.UP * 1.4
+			else:
+				camera.fov = lerpf(camera.fov, 65.0, 0.25)
+				camera.global_position = player.turret.global_position - look * 10.0 + Vector3.UP * 4.5
+			camera.look_at(camera.global_position + look)
+			return
+		"driver":
+			if aim_mode:
+				camera.fov = lerpf(camera.fov, 45.0, 0.25)  # vision port
+				camera.global_position = player.global_position + Vector3.UP * (float(player.model["clearance"]) + float(player.model["hull_height"]) * 0.8) + hull_fwd * float(player.model["hull_length"]) * 0.35
+				camera.look_at(camera.global_position + hull_fwd)
+				return
+			dir = hull_fwd
+	if aim_mode and role != "driver":
 		camera.fov = lerpf(camera.fov, 12.0, 0.25)
 		camera.global_position = player.gun_pivot.global_position + Vector3.UP * 0.6 - dir * 0.5
 		camera.look_at(camera.global_position + dir)
@@ -312,20 +524,27 @@ func _update_camera() -> void:
 func _update_hud(delta: float) -> void:
 	var a: Dictionary = player.current_ammo()
 	var rl: float = player.reload_left
-	var status := "READY" if rl <= 0.0 else "Reloading %.1f s" % rl
-	info_label.text = "%s   Health %d%%\nAmmo: %s (%d mm at 500 m)   %s\nSpeed %d km/h   Gun %+.1f°" % [
-		player.display_name, int(player.health), a["name"], int(Ballistics.penetration_at(a, 500.0)), status,
-		int(absf(player.speed) * 3.6), player.gun_pivot.rotation_degrees.x]
+	var status := "LOADED" if rl <= 0.0 else ("Loading" if player.manual_loading else "Loading %.1f s" % (rl * player.loader_factor()))
+	info_label.text = "%s   Hull %d%%   You: %s\nAmmo: %s (%d mm at 500 m)   %s\nSpeed %d km/h   Gun %+.1f°" % [
+		player.display_name, int(player.health), player.ROLE_NAMES.get(role, role), a["name"],
+		int(Ballistics.penetration_at(a, 500.0)), status, int(absf(player.speed) * 3.6), player.gun_pivot.rotation_degrees.x]
+	var cl := ""
+	for r in player.ROLES:
+		var c: Dictionary = player.crew[r]
+		var mark := "●" if c["ok"] else "✕"
+		var you := " ◀ YOU" if r == role else ""
+		cl += "%s %s: %s%s\n" % [mark, player.ROLE_NAMES[r], c["name"], you]
+	crew_label.text = cl
+	crosshair.visible = role in ["gunner", "commander"] or (role == "loader" and aim_mode)
 	marker_timer -= delta
 	if marker_timer <= 0.0:
 		marker_timer = 0.1
 		marker_pos = _predict_impact()
-	if marker_pos != Vector3.ZERO and not camera.is_position_behind(marker_pos):
+	if role == "gunner" and marker_pos != Vector3.ZERO and not camera.is_position_behind(marker_pos):
 		marker.visible = true
 		var sp := camera.unproject_position(marker_pos)
 		marker.position = sp - marker.size * 0.5
-		var rng_m := int(player.muzzle.global_position.distance_to(marker_pos))
-		marker.text = "◎\n%d m" % rng_m
+		marker.text = "◎\n%d m" % int(player.muzzle.global_position.distance_to(marker_pos))
 	else:
 		marker.visible = false
 
@@ -359,7 +578,7 @@ func _build_ui() -> void:
 	menu_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	menu_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	menu_label.add_theme_font_size_override("font_size", 30)
+	menu_label.add_theme_font_size_override("font_size", 28)
 	menu_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	menu_label.add_theme_constant_override("outline_size", 8)
 	ui.add_child(menu_label)
@@ -372,8 +591,31 @@ func _build_ui() -> void:
 	info_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	info_label.position = Vector2(20, -110)
 	info_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	log_label = _hud_label(16)
+	log_label = _hud_label(15)
 	log_label.position = Vector2(20, 14)
+	crew_label = _hud_label(17)
+	crew_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	crew_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	crew_label.position = Vector2(-20, 14)
+	crew_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	radio_label = _hud_label(22)
+	radio_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	radio_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	radio_label.position = Vector2(0, 110)
+	radio_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	radio_label.add_theme_color_override("font_color", Color(0.75, 1.0, 0.75))
+	loader_label = _hud_label(34)
+	loader_label.set_anchors_preset(Control.PRESET_CENTER)
+	loader_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	loader_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	loader_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loader_label.position = Vector2(0, 80)
+	help_label = _hud_label(15)
+	help_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	help_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	help_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	help_label.position = Vector2(-20, -60)
+	help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	center_label = _hud_label(40)
 	center_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -397,15 +639,18 @@ func _hud_label(size: int) -> Label:
 
 func _show_menu() -> void:
 	state = State.MENU
+	loading = false
 	hud_root.visible = false
 	menu_label.visible = true
+	var role_name: String = "Random (assigned)" if ROLE_CHOICES[pick_role] == "random" else TankScript.ROLE_NAMES[ROLE_CHOICES[pick_role]]
 	var rows := [
 		"Your tank:   ◀  %s  ▶" % TankDB.tank(tank_ids[pick_player])["name"],
+		"Your crew role:   ◀  %s  ▶" % role_name,
 		"Enemy:   ◀  %s  ▶" % TankDB.tank(tank_ids[pick_enemy])["name"],
 		"START BATTLE",
 	]
 	var txt := "TANK SIM 1944\n\n"
 	for i in rows.size():
 		txt += ("▶ " if i == menu_row else "   ") + rows[i] + "\n\n"
-	txt += "\nD-pad: choose   A: confirm\nIn battle: left stick drive, right stick aim, R2 fire, L2 gun sight, Y switch ammo, Start menu"
+	txt += "\nD-pad: choose   A: confirm\nYou crew one station. The AI crews the rest."
 	menu_label.text = txt

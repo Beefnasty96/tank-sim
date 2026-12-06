@@ -29,6 +29,19 @@ var aim_slow := false
 var health := 100.0
 var alive := true
 var immobilized := false
+
+# ---- crew
+const ROLES := ["commander", "gunner", "loader", "driver", "radio"]
+const ROLE_NAMES := {"commander": "Commander", "gunner": "Gunner", "loader": "Loader",
+	"driver": "Driver", "radio": "Radio operator"}
+const NAMES := {
+	"USA": ["Sgt. Miller", "Cpl. Kowalski", "Pvt. Brooks", "Pvt. Russo", "Pvt. Hayes", "Sgt. Dunn", "Cpl. Ortiz"],
+	"USSR": ["Lt. Ivanov", "Sgt. Petrov", "Pvt. Smirnov", "Sgt. Volkov", "Pvt. Kozlov", "Sgt. Popov", "Pvt. Orlov"],
+	"Germany": ["Lt. Becker", "Uffz. Hartmann", "Gefr. Weber", "Obgfr. Krause", "Pz.Sch. Vogel", "Fw. Lang", "Gefr. Roth"],
+}
+signal crew_hit(tank: Tank, role: String, crewman: String)
+var crew := {}  # role -> {"name": String, "ok": bool}
+var manual_loading := false  # true when the player is the loader
 var reload_left := 0.0
 var ammo_ids: Array = []
 var ammo_index := 0
@@ -46,6 +59,10 @@ func setup(id: String, team_: int) -> void:
 	model = data["model"]
 	display_name = data["name"]
 	ammo_ids = data["gun"]["ammo"]
+	var names: Array = NAMES.get(data.get("nation", "USA"), NAMES["USA"]).duplicate()
+	names.shuffle()
+	for i in ROLES.size():
+		crew[ROLES[i]] = {"name": names[i], "ok": true}
 	collision_layer = TANK_BODY_LAYER
 	collision_mask = 1 | TANK_BODY_LAYER
 	floor_snap_length = 0.5
@@ -229,9 +246,11 @@ func _physics_process(delta: float) -> void:
 	var top_speed := float(data["top_speed_kmh"]) / 3.6
 	var accel := 0.07 * float(data["engine_hp"]) / float(data["mass_t"])
 	var target := throttle * (top_speed if throttle >= 0.0 else top_speed * 0.3)
-	if immobilized:
+	if immobilized or not has_driver():
 		target = 0.0
 		steer = 0.0
+	elif not crew_ok("driver"):
+		target *= 0.75  # radio operator driving
 	speed = move_toward(speed, target, (accel if absf(target) > absf(speed) else accel * 2.5) * delta)
 	var turn := deg_to_rad(float(data["hull_traverse_deg_s"])) * steer * (1.0 - 0.4 * absf(speed) / top_speed)
 	if speed < -0.1:
@@ -252,8 +271,9 @@ func _physics_process(delta: float) -> void:
 	var pitch := gun_pivot.rotation_degrees.x + GUN_ELEV_SPEED * gun_input * slow * delta
 	gun_pivot.rotation_degrees.x = clampf(pitch, float(elev[0]), float(elev[1]))
 
-	reload_left = maxf(reload_left - delta, 0.0)
-	if want_fire and reload_left <= 0.0 and alive:
+	if not manual_loading:
+		reload_left = maxf(reload_left - delta / loader_factor(), 0.0)
+	if want_fire and reload_left <= 0.0 and alive and (crew_ok("gunner") or crew_ok("commander")):
 		_fire()
 
 ## Rotates turret/gun toward world-space yaw/pitch targets at the tank's real traverse speed.
@@ -263,7 +283,7 @@ func aim_toward(world_dir: Vector3, delta: float) -> float:
 	var want_yaw := atan2(-local.x, -local.z)
 	var cur_yaw := turret.rotation.y
 	var dy := wrapf(want_yaw - cur_yaw, -PI, PI)
-	var max_y := deg_to_rad(float(data["turret_traverse_deg_s"])) * delta
+	var max_y := deg_to_rad(float(data["turret_traverse_deg_s"])) * delta * (1.0 if crew_ok("gunner") else 0.6)
 	turret.rotation.y = cur_yaw + clampf(dy, -max_y, max_y)
 	var want_pitch := rad_to_deg(atan2(local.y, Vector2(local.x, local.z).length()))
 	var elev: Array = data["gun"]["elevation_deg"]
@@ -308,6 +328,12 @@ func take_penetration(zone: String, excess_mm: float, ammo: Dictionary, rng: Ran
 		note = "engine hit, immobilized"
 		immobilized = true
 	health -= dmg
+	var hurt := _wound_crew(zone, ammo, rng)
+	if hurt.size() > 0:
+		note += (", " if note != "" else "") + "crew hit: " + ", ".join(hurt)
+	if crew_out_count() >= 3 and health > 0.0:
+		health = 0.0
+		note += " - crew bails out"
 	if health <= 0.0:
 		health = 0.0
 		_knock_out()
@@ -325,3 +351,43 @@ func _knock_out() -> void:
 	fire.position = Vector3(0, float(model["hull_height"]) + 1.5, 0)
 	add_child(fire)
 	knocked_out.emit(self)
+
+# ---------------------------------------------------------------- crew
+
+func crew_ok(role: String) -> bool:
+	return crew.has(role) and crew[role]["ok"]
+
+var casualties := 0
+
+func crew_out_count() -> int:
+	return casualties
+
+func has_driver() -> bool:
+	return crew_ok("driver") or crew_ok("radio")
+
+## Reload takes longer when someone else has to load.
+func loader_factor() -> float:
+	if crew_ok("loader"):
+		return 1.0
+	return 2.2 if (crew_ok("commander") or crew_ok("gunner")) else 99.0
+
+## Which crew are near the hit, by zone. Returns names of anyone wounded.
+func _wound_crew(zone: String, ammo: Dictionary, rng: RandomNumberGenerator) -> Array:
+	var near: Array
+	if zone.begins_with("turret") or zone == "mantlet":
+		near = ["commander", "gunner", "loader"]
+	elif zone.begins_with("hull_front"):
+		near = ["driver", "radio"]
+	elif zone.begins_with("hull_side"):
+		near = ["driver", "radio", "gunner", "loader"]
+	else:
+		near = []
+	var chance := 0.55 if ammo.get("has_explosive", false) else 0.35
+	var out: Array = []
+	for r in near:
+		if crew[r]["ok"] and rng.randf() < chance:
+			crew[r]["ok"] = false
+			casualties += 1
+			out.append("%s (%s)" % [crew[r]["name"], ROLE_NAMES[r].to_lower()])
+			crew_hit.emit(self, r, crew[r]["name"])
+	return out

@@ -2,9 +2,20 @@
 
 A 3D tank battle simulator for the AYN Thor (Android), built with Godot 4.3. Tanks designed before 1960, with realistic armor penetration, slope, ricochet and shell drop.
 
-## Playing (v0.2 test build)
+## Playing (v0.3 test build)
 
-Pick your tank and the enemy's on the menu (D-pad, A to confirm), then fight one AI tank about 1.2 km away.
+Pick your tank, your crew role and the enemy on the menu (D-pad, A to confirm), then fight one AI tank about 1.2 km away. Each tank has a crew of five (commander, gunner, loader, driver, radio operator). You crew one station and the AI crews the rest. If you are wounded, a crewmate takes your seat and you carry on as them.
+
+| Role | What you do |
+|---|---|
+| Gunner | Right stick aims, R2 fires, L2 gun sight, Y asks the loader for other ammo. The AI drives and loads. |
+| Driver | Left stick drives, L2 vision port. Halt when the commander calls "short halt" so the gunner can shoot. |
+| Loader | Press the buttons shown (A, X, B) to load each round. D-pad left/right picks the next round. |
+| Commander | Right stick looks around, L2 binoculars, R2 points out the target to the gunner. D-pad up/down/left/right orders advance, reverse, turn 45°. A halts, B angles the hull. |
+
+Penetrating hits can wound crew near the hit. A missing loader slows reloads, a missing driver leaves the radio operator driving, and the crew bails out after three casualties.
+
+Gunner controls in detail:
 
 | Control | Thor / gamepad | Keyboard |
 |---|---|---|
