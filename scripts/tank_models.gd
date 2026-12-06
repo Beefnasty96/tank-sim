@@ -378,8 +378,8 @@ static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 	K.box(gun, Vector3(0.07, 0.07, 0.06), Vector3(-0.2, 0.1, -0.36), m["glass"])
 
 # ------------------------------------------------------------------ Panther Ausf. G
-# Hull 6.87 m long, 3.27 m wide (3.42 m with skirts), 2.99 m high; 55° glacis, 30° sides,
-# eight 860 mm interleaved road wheels per side, front sprocket, skirts, chin mantlet.
+# Hull 6.87 m long, 3.27 m wide, 2.99 m high; 55° glacis, 30° sides, eight 860 mm
+# interleaved road wheels per side, front sprocket, no side skirts (as in Chris's references).
 
 static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 	var roof := 1.95
@@ -437,11 +437,6 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 		K.cyl(hull, 0.12, 0.12, 0.35, Vector3(x, 1.25, 3.4), m["dark"])
 	for x in [-1.0, 1.0]:
 		K.box(hull, Vector3(0.55, 0.42, 0.3), Vector3(x, 1.28, 3.38), m["base"], Vector3(-30, 0, 0))  # stowage bins
-	# Side skirts (Schürzen): separate plates hung from a rail.
-	for s in [-1.0, 1.0]:
-		K.box(hull, Vector3(0.04, 0.04, 5.6), Vector3(s * 1.71, 1.12, 0.1), m["dark"])
-		for i in 5:
-			K.box(hull, Vector3(0.012, 0.42, 1.06), Vector3(s * 1.71, 0.9, -2.55 + i * 1.12 + 0.53), m["base"])
 	# Running gear: 660 mm track centred at x = 1.30, 8 interleaved 860 mm wheels per side.
 	var tx := 1.30
 	for s in [-1.0, 1.0]:
