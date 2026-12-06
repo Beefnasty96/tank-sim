@@ -19,7 +19,7 @@ The battle is first person only: you see what your crewman would see from his re
 | Gunner | You see only through the gun sight. Right stick aims, R2 fires, L2 switches to high power, Y asks the loader for other ammo. Put the range mark (numbers are hundreds of metres) on the target. The AI drives and loads. |
 | Driver | You see through the driver's vision port (armoured glass slit with speedometer, throttle and compass). Left stick drives, right stick turns your periscope. Halt when the commander calls "short halt" so the gunner can shoot. |
 | Loader | Press the buttons shown (A, X, B) to load each round. D-pad left/right picks the next round. You look out through your periscope; the right stick turns it. |
-| Commander | Head out of your hatch, at its real spot on the turret. Right stick looks around, L2 binoculars, R2 points out the target to the gunner. D-pad up/down/left/right orders advance, reverse, turn 45°. A halts, B angles the hull. |
+| Commander | You start buttoned up, looking through the cupola vision blocks (spotting is harder). X opens the hatch so you can put your head out at its real spot on the turret; X again closes it. Right stick looks around, L2 binoculars (hatch open), R2 points out the target to the gunner. D-pad up/down/left/right orders advance, reverse, turn 45°. A halts, B angles the hull. |
 
 ### Tank viewer
 

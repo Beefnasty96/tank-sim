@@ -5,7 +5,7 @@ extends SceneTree
 var main
 var frames := 0
 var i := 0
-var shots := [["driver", false], ["gunner", false], ["gunner", true], ["loader", false], ["commander", false], ["commander", true]]
+var shots := [["driver", false, ""], ["gunner", false, ""], ["gunner", true, ""], ["loader", false, ""], ["commander", false, ""], ["commander", false, "open"], ["commander", true, "open"]]
 var tank_id := "panther_g"
 
 func _initialize() -> void:
@@ -29,10 +29,12 @@ func _process(_d: float) -> bool:
 		var to_e: Vector3 = main.enemy.global_position - main.player.global_position
 		main.player.rotation.y = atan2(-to_e.x, -to_e.z)
 		main.player.turret.rotation.y = 0.0
+		if shots[i][2] == "open":
+			main.player.hatch_open = true
 		if shots[i][1]:
 			Input.action_press("zoom")
 	elif frames == 150:
-		root.get_viewport().get_texture().get_image().save_png("/tmp/renders/view_%s%s.png" % [role, "_zoom" if shots[i][1] else ""])
+		root.get_viewport().get_texture().get_image().save_png("/tmp/renders/view_%s%s%s.png" % [role, "_" + shots[i][2] if shots[i][2] != "" else "", "_zoom" if shots[i][1] else ""])
 		i += 1
 		frames = 2
 		if i >= shots.size():

@@ -42,6 +42,35 @@ func _draw() -> void:
 			_draw_loader()
 		"binoculars":
 			_draw_binoculars()
+		"cupola":
+			_draw_cupola()
+		"commander":
+			var font := get_theme_default_font()
+			draw_string(font, Vector2(size.x * 0.5 - 150, size.y - 24), "HEAD OUT   X: close hatch   L2: binoculars", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 0.85))
+
+## Hatch shut: the commander looks out through one small armoured-glass block in the cupola
+## ring. A dial shows which way he is looking relative to the hull.
+func _draw_cupola() -> void:
+	var w := size.x * 0.5
+	var h := size.y * 0.16
+	var r := Rect2(Vector2((size.x - w) * 0.5, (size.y - h) * 0.5), Vector2(w, h))
+	var black := Color(0.03, 0.03, 0.03)
+	draw_rect(Rect2(0, 0, size.x, r.position.y), black)
+	draw_rect(Rect2(0, r.end.y, size.x, size.y - r.end.y), black)
+	draw_rect(Rect2(0, r.position.y, r.position.x, r.size.y), black)
+	draw_rect(Rect2(r.end.x, r.position.y, size.x - r.end.x, r.size.y), black)
+	draw_rect(r, Color(0.35, 0.5, 0.4, 0.22))
+	draw_rect(r.grow(5), Color(0.3, 0.3, 0.28), false, 10.0)
+	var font := get_theme_default_font()
+	var dim := Color(0.85, 0.8, 0.6)
+	draw_string(font, Vector2(r.position.x, r.position.y - 18), "CUPOLA VISION BLOCK   X: open hatch   right stick: look round", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, dim)
+	# Turn dial: hull outline with a pointer for the direction of view.
+	var c := Vector2(size.x * 0.5, r.end.y + 90)
+	draw_arc(c, 60, 0, TAU, 40, Color(0.5, 0.5, 0.45), 3.0)
+	draw_rect(Rect2(c - Vector2(14, 26), Vector2(28, 52)), Color(0.4, 0.4, 0.36), false, 2.0)
+	var a := deg_to_rad(look_deg) - PI * 0.5
+	draw_line(c, c + Vector2(cos(a), sin(a)) * 54, Color(1.0, 0.85, 0.3), 3.0)
+	draw_string(font, c + Vector2(-20, 84), "%d°" % int(fposmod(look_deg, 360.0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, dim)
 
 func _hole_circle(c: Vector2, r: float) -> void:
 	var big := size.length()

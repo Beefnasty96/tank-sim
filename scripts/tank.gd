@@ -322,6 +322,8 @@ func station_eye(role: String) -> Vector3:
 	match role:
 		"commander":
 			e = model.get("commander_eye", [0.0, 1.4, 0.4])
+			if not hatch_open:  # hatch shut: eyes at the cupola vision blocks instead of head out
+				e = model.get("commander_eye_closed", [e[0], float(e[1]) - 0.45, e[2]])
 			return turret.to_global(Vector3(e[0], e[1], e[2]))
 		"loader":
 			e = model.get("loader_eye", [0.4, 1.0, -0.3])
@@ -337,6 +339,7 @@ func station_eye(role: String) -> Vector3:
 			return to_global(Vector3(e[0], e[1], e[2]))
 
 var last_fire_time := -100.0
+var hatch_open := true  # commander head out (AI commanders ride unbuttoned)
 
 func _fire() -> void:
 	last_fire_time = Time.get_ticks_msec() * 0.001

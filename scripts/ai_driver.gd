@@ -316,7 +316,10 @@ func _crew_can_see() -> bool:
 				continue
 			if _line_of_sight(eye, p):
 				seen += 1
-		var score := float(seen) / pts.size() * float(st[2])
+		var quality := float(st[2])
+		if role == "commander" and not tank.hatch_open:
+			quality *= 0.55  # small vision blocks instead of head out with binoculars
+		var score := float(seen) / pts.size() * quality
 		if score > best:
 			best = score
 			best_role = role

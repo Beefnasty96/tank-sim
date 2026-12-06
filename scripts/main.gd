@@ -267,6 +267,7 @@ func _assign_role(r: String, first: bool) -> void:
 	player_ai.do_gun = r != "gunner"
 	player_ai.player_commands = r == "commander"
 	player.manual_loading = r == "loader"
+	player.hatch_open = r != "commander"  # you start buttoned up; X opens the hatch
 	player_ai.order = AIDriver.Order.NONE
 	if r == "commander":
 		player_ai.order = AIDriver.Order.HALT
@@ -286,7 +287,7 @@ func _role_help(r: String) -> String:
 		"loader":
 			return "LOADER: press the buttons shown to load. D-pad left/right picks the round.\nRight stick turns your periscope. The AI drives and shoots."
 		"commander":
-			return "COMMANDER: head out of the hatch. Right stick look, L2 binoculars, R2 point out target.\nD-pad: up advance, down reverse, left/right turn 45°.  A halt, B angle hull, Y ammo."
+			return "COMMANDER: X opens/closes your hatch. Right stick look, L2 binoculars (hatch open), R2 point out target.\nD-pad: up advance, down reverse, left/right turn 45°.  A halt, B angle hull, Y ammo."
 	return ""
 
 func _on_player_crew_hit(_t, r: String, who: String) -> void:
@@ -481,6 +482,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.cycle_ammo()
 		load_choice = player.ammo_index
 		_log("Loader, load %s!" % player.current_ammo()["name"])
+	if role == "commander" and event.is_action_pressed("btn_x"):
+		player.hatch_open = not player.hatch_open
+		_radio("You open the hatch and look out." if player.hatch_open else "You close the hatch and use the vision blocks.")
 	if role == "commander":
 		var orders := {"order_advance": AIDriver.Order.ADVANCE, "order_reverse": AIDriver.Order.REVERSE,
 			"order_left": AIDriver.Order.TURN_LEFT, "order_right": AIDriver.Order.TURN_RIGHT,
@@ -563,7 +567,13 @@ func _update_camera() -> void:
 			var local := Vector3(-sin(free_look_yaw), 0, -cos(free_look_yaw))
 			local = local.rotated(local.cross(Vector3.UP).normalized(), free_look_pitch)
 			look = (hb * local).normalized()
-			target_fov = 8.0 if aim_mode else 70.0
+			if player.hatch_open:
+				target_fov = 8.0 if aim_mode else 70.0
+			else:
+				# Through the vision block in the cupola ring that faces the way he looks.
+				var flat_look := Vector3(look.x, 0, look.z).normalized()
+				eye += flat_look * float(player.model.get("cupola_radius", 0.35))
+				target_fov = 50.0
 		"gunner":
 			# Through the gun sight: low power normally, L2 for high power. Own gun is not in view.
 			look = player.barrel_dir()
@@ -606,12 +616,13 @@ func _update_hud(delta: float) -> void:
 	crew_label.text = cl
 	crosshair.visible = role == "commander"
 	vision_port.visible = state == State.BATTLE
-	vision_port.mode = role if role in ["driver", "gunner", "loader"] else ("binoculars" if aim_mode else "commander")
+	vision_port.mode = role if role in ["driver", "gunner", "loader"] else (
+		("binoculars" if aim_mode else "commander") if player.hatch_open else "cupola")
 	vision_port.speed_kmh = float(player.speed) * 3.6
 	vision_port.throttle = float(player.throttle)
 	var f: Vector3 = -player.global_transform.basis.z
 	vision_port.heading_deg = fposmod(rad_to_deg(atan2(f.x, -f.z)), 360.0)
-	vision_port.look_deg = rad_to_deg(driver_look if role == "driver" else loader_look)
+	vision_port.look_deg = rad_to_deg(driver_look if role == "driver" else (loader_look if role == "loader" else -free_look_yaw))
 	if role == "gunner":
 		vision_port.fov_deg = camera.fov
 		vision_port.ladder = _range_ladder()
