@@ -6,7 +6,7 @@ const TankScript := preload("res://scripts/tank.gd")
 var cam: Camera3D
 var tank
 var ids: Array = ["m4a3_75w", "t34_85", "panther_g"]
-var views := [["side", Vector3(-12, 1.6, 0)], ["rside", Vector3(11, 3.0, 0.5)], ["front34", Vector3(-8, 4.5, -9)], ["rear34", Vector3(8, 5, 8)], ["front", Vector3(0, 1.6, -13)], ["top", Vector3(0.01, 16, 0)]]
+var views := [["side", Vector3(-12, 1.6, 0)], ["rside", Vector3(11, 3.0, 0.5)], ["rrear34", Vector3(7, 4.5, 8)], ["rsidelo", Vector3(10, 2.2, 3.5)], ["front34", Vector3(-8, 4.5, -9)], ["rear34", Vector3(8, 5, 8)], ["front", Vector3(0, 1.6, -13)], ["top", Vector3(0.01, 16, 0)]]
 var step := 0
 var wait := 0
 

@@ -30,7 +30,7 @@
         },
         "hull_rear": {
           "thickness_mm": 38,
-          "angle_deg": 10
+          "angle_deg": 20
         },
         "hull_roof": {
           "thickness_mm": 19,
@@ -74,7 +74,7 @@
         "hull_length": 5.6,
         "hull_width": 2.62,
         "lower_width": 1.72,
-        "hull_height": 1.53,
+        "hull_height": 1.47,
         "clearance": 0.45,
         "turret_width": 2.05,
         "turret_length": 2.15,
