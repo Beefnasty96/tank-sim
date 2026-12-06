@@ -267,55 +267,92 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 
 static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 	var roof := 1.62
-	K.prism(hull, PackedVector2Array([Vector2(-3.05, 0.95), Vector2(-2.32, 0.4), Vector2(2.55, 0.4),
-		Vector2(3.05, 0.95)]), -1.0, 1.0, m["base"])
-	# Upper hull: glacis 60°, rear 47°. Sides slope 40° inward: build as a prism plus two side wedges.
-	var prof := PackedVector2Array([Vector2(-3.05, 0.95), Vector2(-1.89, roof), Vector2(2.42, roof), Vector2(3.05, 0.95)])
-	K.prism(hull, prof, -1.02, 1.02, m["base"])
+	var fy := 0.95  # fender / sponson floor height
+	var hwb := 1.47  # upper hull half width at the fender line
+	var slope := tan(deg_to_rad(40.0))  # side plates lean 40° inward
+	K.prism(hull, PackedVector2Array([Vector2(-3.05, fy), Vector2(-2.32, 0.4), Vector2(2.55, 0.4),
+		Vector2(3.05, fy)]), -1.0, 1.0, m["base"])
+	# Upper hull lofted front to rear so the 60° glacis, 40° side plates and 47° rear plate
+	# meet in real edges: every slice is a trapezoid, wide at the fenders and narrow at the roof.
+	var slices := [[-3.07, fy + 0.02], [-1.89, roof], [1.55, roof], [2.4, roof - 0.04], [3.07, fy + 0.02]]
+	var urings := []
+	for sl in slices:
+		var top: float = sl[1]
+		var hwt: float = hwb - (top - fy) * slope
+		urings.append([-float(sl[0]), PackedVector2Array([Vector2(-hwb, fy), Vector2(hwb, fy),
+			Vector2(hwt, top), Vector2(-hwt, top)])])
+	var up := Node3D.new()
+	up.rotation_degrees = Vector3(-90, 0, 0)  # loft axis becomes -Z, ring points become (x, y)
+	hull.add_child(up)
+	K.loft(up, urings, m["base"], false)
 	for s in [-1.0, 1.0]:
-		# Sloped sponson side, approximated with a rotated box per section.
-		K.box(hull, Vector3(0.05, 0.74, 4.7), Vector3(s * 1.24, 1.29, 0.27), m["base"], Vector3(0, 0, -s * 40.0))
-		K.box(hull, Vector3(0.48, 0.04, 4.9), Vector3(s * 1.23, 0.97, 0.15), m["base"])  # sponson floor / fender line
-	# Fenders front and rear, driver's hatch and bow MG on the glacis.
+		K.box(hull, Vector3(0.52, 0.03, 6.0), Vector3(s * 1.24, fy - 0.01, 0.0), m["base"])  # sponson floor / fender
+		# Front mudguards bent up ahead of the idler, rear mudguards angled down.
+		K.box(hull, Vector3(0.52, 0.03, 0.55), Vector3(s * 1.24, fy + 0.06, -3.25), m["base"], Vector3(-14, 0, 0))
+		K.box(hull, Vector3(0.52, 0.03, 0.3), Vector3(s * 1.24, fy - 0.04, 3.13), m["base"], Vector3(-20, 0, 0))
+		# Hand rails along the side plates.
+		K.box(hull, Vector3(0.03, 0.03, 2.2), Vector3(s * (hwb - 0.45 * slope - 0.03), fy + 0.45, -0.6), m["dark"], Vector3(0, 0, -s * 40.0))
+	# Glacis: driver's hatch (left), bow MG ball (right), headlight, spare track links.
+	var gl := Node3D.new()  # glacis frame: local +Z runs up the plate, +Y is its outward normal
+	gl.position = Vector3(0, fy, -3.05)
+	gl.rotation_degrees = Vector3(-rad_to_deg(atan2(roof - fy, 3.05 - 1.89)), 0, 0)
+	hull.add_child(gl)
+	K.box(gl, Vector3(0.62, 0.06, 0.5), Vector3(-0.42, 0.03, 0.85), m["base"])  # driver's hatch
+	K.box(gl, Vector3(0.12, 0.08, 0.06), Vector3(-0.58, 0.08, 0.98), m["glass"])
+	K.box(gl, Vector3(0.12, 0.08, 0.06), Vector3(-0.26, 0.08, 0.98), m["glass"])
+	K.sphere(gl, 0.14, 0.2, Vector3(0.52, 0.04, 0.85), m["dark"], true)
+	_mg(hull, Vector3(0.52, 1.42, -2.42), 0.35, m["metal"])
+	for i in 6:  # spare track links across the lower glacis
+		K.box(gl, Vector3(0.26, 0.05, 0.17), Vector3(-0.68 + i * 0.27, 0.025, 0.28), m["track"])
+	K.cyl(hull, 0.09, 0.09, 0.12, Vector3(-0.98, 1.3, -2.55), m["dark"], Vector3(-30, 0, 0))  # headlight
+	K.box(hull, Vector3(0.04, 0.04, 0.3), Vector3(-0.95, 1.08, -2.98), m["dark"])  # tow hooks
+	K.box(hull, Vector3(0.04, 0.04, 0.3), Vector3(0.95, 1.08, -2.98), m["dark"])
+	# Engine deck: central hatch, louvres; rear plate with round hatch and two exhausts.
+	K.box(hull, Vector3(0.9, 0.04, 1.0), Vector3(0, roof + 0.02, 0.95), m["dark"])
 	for s in [-1.0, 1.0]:
-		K.box(hull, Vector3(0.52, 0.03, 0.7), Vector3(s * 1.25, 0.97, -2.95), m["base"], Vector3(12, 0, 0))
-	K.box(hull, Vector3(0.6, 0.45, 0.06), Vector3(-0.42, 1.33, -2.5), m["dark"], Vector3(-60, 0, 0))
-	_periscope(hull, Vector3(-0.3, 1.5, -2.25), m, 0)
-	_periscope(hull, Vector3(-0.56, 1.5, -2.25), m, 0)
-	K.sphere(hull, 0.13, 0.26, Vector3(0.5, 1.32, -2.47), m["dark"])
-	_mg(hull, Vector3(0.5, 1.32, -2.6), 0.4, m["metal"])
-	K.cyl(hull, 0.08, 0.08, 0.1, Vector3(-0.9, 1.25, -2.65), m["dark"], Vector3(-60, 0, 0))  # headlight
-	# Engine deck louvres, round transmission hatch and two exhausts on the rear plate.
-	K.box(hull, Vector3(1.0, 0.04, 1.2), Vector3(0, roof + 0.02, 1.2), m["dark"])
-	K.box(hull, Vector3(1.7, 0.04, 0.6), Vector3(0, roof + 0.02, 2.05), m["dark"])
-	K.cyl(hull, 0.32, 0.32, 0.05, Vector3(0, 1.3, 2.74), m["dark"], Vector3(47, 0, 0))
-	for x in [-0.55, 0.55]:
-		K.cyl(hull, 0.07, 0.08, 0.2, Vector3(x, 0.9, 3.05), m["metal"], Vector3(80, 0, 0))
-	# External fuel tanks: two on the right, one on the left, plus tow cables.
-	for z in [0.75, 1.75]:
-		K.cyl(hull, 0.21, 0.21, 0.85, Vector3(1.22, 1.24, z), m["dark"], Vector3(90, 0, 0), 12)
-	K.cyl(hull, 0.21, 0.21, 0.85, Vector3(-1.22, 1.24, 1.75), m["dark"], Vector3(90, 0, 0), 12)
-	# Running gear: 500 mm track centred at x = 1.25, five 830 mm road wheels, no return rollers.
+		K.box(hull, Vector3(0.45, 0.03, 1.3), Vector3(s * 0.6, roof + 0.01, 1.05), m["dark"])
+	K.box(hull, Vector3(1.5, 0.04, 0.5), Vector3(0, roof - 0.01, 2.05), m["dark"], Vector3(-3, 0, 0))
+	var rp_ang := rad_to_deg(atan2(3.05 - 2.4, roof - 0.04 - fy))
+	K.cyl(hull, 0.3, 0.3, 0.05, Vector3(0, 1.28, 2.75), m["dark"], Vector3(90 - rp_ang, 0, 0))
+	for x in [-0.6, 0.6]:
+		K.cyl(hull, 0.075, 0.085, 0.22, Vector3(x, 1.0, 3.05), m["metal"], Vector3(80, 0, 0))
+	# External fuel drums lying on the rear side plates: two on the right, one on the left.
+	var dy := fy + 0.36
+	var dx := hwb - 0.36 * slope + 0.14
+	for z in [1.25, 2.25]:
+		K.cyl(hull, 0.2, 0.2, 0.8, Vector3(dx, dy + 0.06, z), m["dark"], Vector3(90, 0, 0), 14)
+	K.cyl(hull, 0.2, 0.2, 0.8, Vector3(-dx, dy + 0.06, 2.25), m["dark"], Vector3(90, 0, 0), 14)
+	# Running gear: 500 mm track centred at x = 1.25, five big 830 mm Christie wheels
+	# (track runs straight on top of them, no return rollers), front idler, rear sprocket.
 	var tx := 1.25
+	var wheels := [-1.95, -0.98, 0.04, 0.97, 1.9]
 	for s in [-1.0, 1.0]:
-		for wz in [-2.15, -1.08, -0.02, 1.05, 2.12]:
+		for wz in wheels:
 			K.wheel(hull, 0.415, 0.3, Vector3(s * tx, 0.475, wz), m["rubber"], m["base"], s)
-			for i in 6:  # spokes look on the cast wheel
+			K.cyl(hull, 0.09, 0.09, 0.08, Vector3(s * (tx + 0.17), 0.475, wz), m["dark"], Vector3(0, 0, 90), 10)
+			for i in 6:  # spider spokes on the cast wheel
 				var a := TAU * i / 6.0
-				K.box(hull, Vector3(0.02, 0.05, 0.6), Vector3(s * (tx + 0.16), 0.475, wz), m["dark"], Vector3(rad_to_deg(a), 0, 0))
-		K.sprocket(hull, 0.33, 0.28, Vector3(s * tx, 0.6, 2.85), m["dark"], m["metal"])
-		K.wheel(hull, 0.3, 0.26, Vector3(s * tx, 0.52, -2.92), m["base"], m["dark"], s)
-	var top := PackedVector2Array([Vector2(-2.3, 0.94), Vector2(-1.6, 0.9), Vector2(-1.08, 0.95), Vector2(-0.55, 0.9),
-		Vector2(-0.02, 0.95), Vector2(0.5, 0.9), Vector2(1.05, 0.95), Vector2(1.6, 0.9), Vector2(2.12, 0.95)])
-	_tracks(hull, tx, 0.5, _track_path(-2.92, 0.52, 0.37, 2.85, 0.6, 0.4, top, -2.4, 2.3), m)
+				K.box(hull, Vector3(0.02, 0.06, 0.58), Vector3(s * (tx + 0.155), 0.475, wz), m["dark"], Vector3(rad_to_deg(a), 0, 0))
+		K.sprocket(hull, 0.33, 0.28, Vector3(s * tx, 0.6, 2.68), m["dark"], m["metal"])
+		K.wheel(hull, 0.36, 0.26, Vector3(s * tx, 0.56, -2.72), m["rubber"], m["base"], s)
+		for i in 6:
+			var a := TAU * i / 6.0
+			K.box(hull, Vector3(0.02, 0.05, 0.5), Vector3(s * (tx + 0.135), 0.56, -2.72), m["dark"], Vector3(rad_to_deg(a), 0, 0))
+	var top := PackedVector2Array()
+	for wz in wheels:
+		top.append(Vector2(wz - 0.25, 0.925))
+		top.append(Vector2(wz + 0.25, 0.925))
+	_tracks(hull, tx, 0.5, _track_path(-2.72, 0.56, 0.41, 2.68, 0.6, 0.4, top, -2.3, 2.25), m)
 
 	# Turret: long cast shape, near-vertical sides, big rear bustle, flat roof.
+	# Top view from the blueprint: widest just behind the mantlet, sides taper to a narrower
+	# rounded rear; the bustle overhangs, so the bottom slice is shorter at the back.
 	var rings := [
-		[0.0, K.outline(0.92, 1.0, 1.05, 1.45, 2.6, 32)],
-		[0.1, K.outline(0.98, 1.05, 1.1, 1.5, 2.6, 32)],
-		[0.5, K.outline(0.95, 1.02, 1.08, 1.47, 2.7, 32)],
-		[0.72, K.outline(0.82, 0.92, 0.9, 1.35, 2.8, 32)],
-		[0.8, K.outline(0.7, 0.82, 0.7, 1.22, 2.8, 32)],
+		[0.0, K.outline(0.95, 0.78, 1.0, 1.28, 2.4, 32)],
+		[0.12, K.outline(1.03, 0.86, 1.08, 1.5, 2.4, 32)],
+		[0.45, K.outline(1.0, 0.85, 1.07, 1.5, 2.5, 32)],
+		[0.68, K.outline(0.9, 0.78, 0.98, 1.42, 2.6, 32)],
+		[0.78, K.outline(0.78, 0.7, 0.86, 1.32, 2.6, 32)],
 	]
 	K.loft(tur, rings, m["turret"])
 	# Commander's cupola (left rear) with vision slits and a hatch, two roof vents, loader periscope.
@@ -333,9 +370,9 @@ static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 	for s in [-1.0, 1.0]:  # grab rails
 		K.box(tur, Vector3(0.03, 0.03, 1.2), Vector3(s * 1.0, 0.55, 0.2), m["dark"])
 	# Gun: curved cast mantlet, 85 mm ZiS-S-53 (no muzzle brake), coaxial DT.
-	K.cyl(gun, 0.34, 0.34, 0.75, Vector3(0, -0.02, 0.0), m["turret"], Vector3(0, 0, 90), 16)
-	K.box(gun, Vector3(0.62, 0.5, 0.3), Vector3(0, -0.02, -0.2), m["turret"])
-	K.cyl(gun, 0.14, 0.16, 0.35, Vector3(0, 0, -0.5), m["turret"], Vector3(-90, 0, 0))
+	K.cyl(gun, 0.34, 0.34, 0.8, Vector3(0, -0.02, 0.05), m["turret"], Vector3(0, 0, 90), 16)
+	K.box(gun, Vector3(0.7, 0.52, 0.34), Vector3(0, -0.02, -0.15), m["turret"])
+	K.cyl(gun, 0.15, 0.18, 0.4, Vector3(0, 0, -0.5), m["turret"], Vector3(-90, 0, 0), 14)
 	_gun_barrel(gun, 3.4, 0.075, 0.06, m["turret"], 0.65)
 	_mg(gun, Vector3(0.18, 0.02, -0.38), 0.3, m["metal"])
 	K.box(gun, Vector3(0.07, 0.07, 0.06), Vector3(-0.2, 0.1, -0.36), m["glass"])
