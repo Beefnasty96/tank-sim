@@ -1,0 +1,71 @@
+{
+  "m4a3_75w": {
+    "nickname": "Sherman",
+    "overview": "The M4 Sherman was the main American medium tank of the Second World War and the most widely used Western Allied tank. The M4A3 (75)W combined the reliable Ford GAA V8 engine with the improved 47° one-piece glacis and \"wet\" ammunition stowage. Simple to build, easy to maintain and with excellent crew ergonomics, it fought on every front from Normandy to the Pacific.",
+    "history": [
+      "Designed in 1941 to replace the M3 Lee, using the Lee's chassis with a fully rotating turret for the 75 mm gun.",
+      "The M4A3 version used the Ford GAA, a 18-litre aluminium V8 built specifically for tanks.",
+      "The \"W\" means wet stowage: ammunition moved to the hull floor in bins surrounded by water-glycol jackets. It sharply cut the number of Shermans lost to ammunition fires.",
+      "The M4A3 (75)W was built at the Fisher Tank Arsenal in Grand Blanc, Michigan, from early 1944 to 1945. About 3,000 were made with the 75 mm gun.",
+      "Around 49,000 Shermans of all versions were built between 1942 and 1945, more than any other American tank."
+    ],
+    "production": [["Built", "1944–1945 (M4A3 75W); 1942–1945 all Shermans"], ["Number built", "about 3,000 M4A3 (75)W; about 49,000 Shermans in total"], ["Factory", "Fisher Tank Arsenal, Grand Blanc, Michigan"], ["Served with", "USA, UK, USSR (Lend-Lease), Free French, Poland, China, Israel and many others after the war"]],
+    "crew": [["Commander", "Turret, right rear. Cupola with all-round vision blocks."], ["Gunner", "Turret, right front. Telescope and periscope sights, gyrostabilizer for the gun."], ["Loader", "Turret, left. Also served the coaxial machine gun."], ["Driver", "Hull, left front, with his own hatch and periscope."], ["Assistant driver", "Hull, right front. Bow machine gunner, could drive in an emergency."]],
+    "engine": [["Engine", "Ford GAA V8 petrol, 18.0 L, 450 hp net (500 hp gross)"], ["Power to weight", "about 14.7 hp per tonne"], ["Transmission", "Synchromesh, 5 forward and 1 reverse gear"], ["Suspension", "Vertical volute spring (VVSS); later builds horizontal volute (HVSS)"], ["Fuel", "636 litres (168 US gallons)"], ["Road range", "about 160 km"]],
+    "armament": [["Secondary", ".50 cal M2HB on the roof, two .30 cal M1919A4 (coaxial and bow)"], ["Main gun ammunition carried", "104 rounds of 75 mm"], ["Stabilizer", "Westinghouse gyrostabilizer in elevation, helped aim on the move"]],
+    "combat": [
+      "Fought in North Africa, Italy, Northwest Europe, the Eastern Front and the Pacific.",
+      "The short 75 mm gun was excellent with high explosive, but struggled against the front of Panthers and Tigers. Crews relied on numbers, flanking and fast turret traverse.",
+      "Very reliable: Shermans could drive long distances between overhauls, and crews could escape quickly through large hatches.",
+      "Served on after 1945 in Korea and with Israel, where upgraded Shermans fought as late as 1973."
+    ],
+    "strengths": ["Reliable and easy to repair", "Fast powered turret traverse", "Gun stabilizer", "Good crew escape, safer wet ammo stowage"],
+    "weaknesses": ["75 mm M3 gun weak against German heavy armor", "Tall silhouette", "Thin side armor"]
+  },
+  "t34_85": {
+    "nickname": "T-34-85",
+    "overview": "The T-34-85 was the up-gunned version of the famous Soviet T-34. A larger three-man turret carried the 85 mm ZiS-S-53 gun, finally freeing the commander from also working as the gunner. It became the backbone of Soviet armored forces from 1944, through the battles of 1944–45 and long after the war.",
+    "history": [
+      "The original T-34 (1940) shocked the Germans in 1941 with its sloped armor, wide tracks and powerful diesel engine.",
+      "By 1943 new German tanks like the Tiger and Panther outclassed its 76 mm gun, and its cramped two-man turret made the commander also act as gunner.",
+      "The T-34-85 entered production in early 1944 with a new cast turret for three men and the 85 mm gun, first the D-5T and then the ZiS-S-53.",
+      "Built at Plant No. 183 (Nizhny Tagil), Plant No. 112 Krasnoye Sormovo (Gorky) and Plant No. 174 (Omsk).",
+      "About 22,600 were built in 1944–45. Production continued after the war in the USSR, Czechoslovakia and Poland."
+    ],
+    "production": [["Built", "1944–1950s (USSR), later Czechoslovakia and Poland"], ["Number built", "about 22,600 in 1944–45; tens of thousands in total"], ["Factories", "Nizhny Tagil, Gorky (Krasnoye Sormovo), Omsk"], ["Served with", "USSR, Poland, Czechoslovakia, North Korea, China, Yugoslavia, Egypt, Syria and over 30 other countries"]],
+    "crew": [["Commander", "Turret, left rear. Cupola with vision slits and a periscope."], ["Gunner", "Turret, left front. TSh-16 telescopic sight."], ["Loader", "Turret, right. Ammunition mostly stowed in the hull floor."], ["Driver", "Hull, left front. Large hatch in the glacis."], ["Radio operator", "Hull, right front. Bow machine gunner."]],
+    "engine": [["Engine", "V-2-34 V12 diesel, 38.9 L, 500 hp"], ["Power to weight", "about 15.6 hp per tonne"], ["Transmission", "5 forward and 1 reverse gear"], ["Suspension", "Christie type with large coil springs"], ["Fuel", "about 545 L internal, plus external tanks"], ["Road range", "about 300 km"]],
+    "armament": [["Secondary", "Two 7.62 mm DT machine guns (coaxial and bow)"], ["Main gun ammunition carried", "55 to 60 rounds of 85 mm"], ["Stabilizer", "None"]],
+    "combat": [
+      "Fought from Operation Bagration (summer 1944) through Hungary, Poland and the Battle of Berlin in 1945.",
+      "The 85 mm gun could defeat a Tiger or Panther from the front at combat ranges with good ammunition, but not the Panther's upper glacis.",
+      "Used by North Korea in 1950, and in many Middle Eastern, African and Balkan conflicts for decades.",
+      "Some countries kept T-34-85s in reserve into the 21st century."
+    ],
+    "strengths": ["Well sloped hull armor", "Diesel engine: long range and less fire risk", "Wide tracks for mud and snow", "Simple, rugged, mass produced"],
+    "weaknesses": ["Cramped interior and poor vision", "Ammunition in the hull floor and sides", "Rough ride and tiring controls", "Lower build quality than Western tanks"]
+  },
+  "panther_g": {
+    "nickname": "Panther",
+    "overview": "The Panzerkampfwagen V Panther was Germany's answer to the T-34. It combined thick, steeply sloped frontal armor, a very long and accurate 75 mm gun and good mobility. The Ausf. G was the final production version, with a simplified hull, better side protection and many detail improvements. Many historians call the Panther one of the best tank designs of the war, held back by mechanical problems.",
+    "history": [
+      "Designed in 1942 by MAN after the shock of meeting the T-34, copying its sloped armor and wide tracks.",
+      "The first version, the Ausf. D, was rushed into battle at Kursk in July 1943 and suffered many breakdowns.",
+      "Versions were named D, then A, then G. The Ausf. G entered production in March 1944.",
+      "The G got a one-piece upper hull side at a steeper 29–30° angle with thicker 50 mm armor, removed the driver's vision port from the glacis and later added a \"chin\" on the mantlet to stop shells deflecting down into the hull roof.",
+      "About 2,950 Ausf. G and about 6,000 Panthers of all versions were built by MAN, Daimler-Benz and MNH."
+    ],
+    "production": [["Built", "March 1944 – April 1945 (Ausf. G)"], ["Number built", "about 2,950 Ausf. G; about 6,000 Panthers in total"], ["Factories", "MAN (Nuremberg), Daimler-Benz (Berlin), MNH (Hanover)"], ["Served with", "Germany; captured examples used by the USSR, France (until about 1950) and others"]],
+    "crew": [["Commander", "Turret, left rear. Cupola with seven periscopes."], ["Gunner", "Turret, left front. TFZ 12a binocular, later monocular sight."], ["Loader", "Turret, right."], ["Driver", "Hull, left front. Periscope only on the Ausf. G."], ["Radio operator", "Hull, right front. Bow MG 34 in a ball mount."]],
+    "engine": [["Engine", "Maybach HL230 P30 V12 petrol, 23.1 L, 700 hp (often limited to about 600 hp to save the engine)"], ["Power to weight", "about 15.6 hp per tonne"], ["Transmission", "AK 7-200, 7 forward and 1 reverse gear"], ["Suspension", "Double torsion bars with interleaved road wheels"], ["Fuel", "about 730 L"], ["Road range", "about 200 km"]],
+    "armament": [["Secondary", "Two 7.92 mm MG 34 (coaxial and bow)"], ["Main gun ammunition carried", "82 rounds of 75 mm"], ["Stabilizer", "None"]],
+    "combat": [
+      "Fought in Normandy, the Battle of the Bulge, the Eastern Front and Italy.",
+      "Its long KwK 42 gun could knock out Shermans and T-34s from the front at over 1,500 m.",
+      "The upper glacis was almost immune to Allied 75 mm and 76 mm guns from the front, so the Allies tried to hit its weaker sides.",
+      "Weak final drives and an overstressed engine caused many breakdowns. Many Panthers were abandoned for lack of fuel or repairs."
+    ],
+    "strengths": ["Excellent frontal hull armor", "Very powerful, accurate 75 mm gun", "Good cross-country ride", "Good optics"],
+    "weaknesses": ["Fragile final drives and transmission", "Thin side armor for its weight", "Complex and slow to build", "Slow turret traverse at low engine speed"]
+  }
+}

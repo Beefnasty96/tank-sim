@@ -19,6 +19,10 @@ Pick your tank, your crew role and the enemy on the menu (D-pad, A to confirm), 
 | Loader | Press the buttons shown (A, X, B) to load each round. D-pad left/right picks the next round. |
 | Commander | Right stick looks around, L2 binoculars, R2 points out the target to the gunner. D-pad up/down/left/right orders advance, reverse, turn 45°. A halts, B angles the hull. |
 
+### Tank viewer
+
+Choose TANK VIEWER on the menu to look over each tank in 3D and read about it: overview, history and production, crew positions, armor plate by plate, gun and ammunition, mobility, combat record and matchups against the other tanks. Right stick rotates, left stick or L2/R2 zooms, D-pad left/right changes tank, up/down changes page, A colours the model by armor thickness, X turns the turret, L1/R1 scroll, B goes back. Tank history lives in `data/tank_info.json`.
+
 Penetrating hits can wound crew near the hit. A missing loader slows reloads, a missing driver leaves the radio operator driving, and the crew bails out after three casualties.
 
 Gunner controls in detail:
@@ -42,6 +46,7 @@ The yellow ◎ marker shows where your shell will land at the current gun angle,
 - `scripts/shell.gd`: shell flight with gravity and drag, hit resolution
 - `scripts/ai_driver.gd`: AI that closes in, angles its hull, halts and fires
 - `scripts/main.gd`: menu, battlefield, controls, camera, HUD
+- `scripts/viewer.gd`: tank viewer
 - `docs/STEP1_DATA_AND_BALLISTICS.md`: how hits are decided, plus sources
 
 Tests: `godot --headless --path . -s tests/test_ballistics.gd`

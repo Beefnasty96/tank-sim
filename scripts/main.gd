@@ -3,8 +3,10 @@ extends Node3D
 
 const TankScript := preload("res://scripts/tank.gd")
 const AIDriver := preload("res://scripts/ai_driver.gd")
+const ViewerScript := preload("res://scripts/viewer.gd")
+var viewer
 
-enum State { MENU, BATTLE, OVER }
+enum State { MENU, BATTLE, OVER, VIEWER }
 
 var state := State.MENU
 var autoplay := false
@@ -117,6 +119,10 @@ func _setup_inputs() -> void:
 	_add_action("order_reverse", [_key(KEY_K), _btn(JOY_BUTTON_DPAD_DOWN)])
 	_add_action("order_left", [_key(KEY_J), _btn(JOY_BUTTON_DPAD_LEFT)])
 	_add_action("order_right", [_key(KEY_L), _btn(JOY_BUTTON_DPAD_RIGHT)])
+	_add_action("view_zoom_in", [_key(KEY_EQUAL), _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)])
+	_add_action("view_zoom_out", [_key(KEY_MINUS), _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)])
+	_add_action("scroll_up", [_key(KEY_PAGEUP), _btn(JOY_BUTTON_LEFT_SHOULDER)])
+	_add_action("scroll_down", [_key(KEY_PAGEDOWN), _btn(JOY_BUTTON_RIGHT_SHOULDER)])
 
 # ---------------------------------------------------------------- world
 
@@ -327,7 +333,7 @@ func _radio(line: String) -> void:
 # ---------------------------------------------------------------- per frame
 
 func _physics_process(delta: float) -> void:
-	if state == State.MENU:
+	if state == State.MENU or state == State.VIEWER:
 		return
 	battle_time += delta
 	for ai in ais:
@@ -422,6 +428,8 @@ func _loader_game(delta: float) -> void:
 		load_wait = player.reload_time() * 0.22 * player.loader_factor()
 
 func _process(delta: float) -> void:
+	if state == State.VIEWER:
+		return
 	if state == State.MENU:
 		camera.position = Vector3(cos(Time.get_ticks_msec() * 0.0001) * 60, 25, sin(Time.get_ticks_msec() * 0.0001) * 60)
 		camera.look_at(Vector3.ZERO)
@@ -434,6 +442,10 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if state == State.MENU:
 		_menu_input(event)
+		return
+	if state == State.VIEWER:
+		if viewer.handle_input(event):
+			_close_viewer()
 		return
 	if event.is_action_pressed("menu"):
 		_show_menu()
@@ -467,8 +479,32 @@ func _unhandled_input(event: InputEvent) -> void:
 				(enemy.global_position - player.global_position) * Vector3(1, 0, 1)))
 			_radio("You: Gunner, tank, %s!" % ("there" if off < 12.0 else "that direction"))
 
+func _open_viewer() -> void:
+	state = State.VIEWER
+	menu_label.visible = false
+	hud_root.visible = false
+	if world_root:
+		world_root.queue_free()
+		world_root = null
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(layer)
+	viewer = ViewerScript.new()
+	add_child(viewer)
+	viewer.setup(camera, layer)
+	viewer.set_meta("layer", layer)
+
+func _close_viewer() -> void:
+	if viewer:
+		var layer = viewer.get_meta("layer")
+		viewer.close()
+		layer.queue_free()
+		viewer = null
+	_show_menu()
+
 func _menu_input(event: InputEvent) -> void:
-	var rows := 4
+	var rows := 5
 	if event.is_action_pressed("pick_up"):
 		menu_row = (menu_row + rows - 1) % rows
 	elif event.is_action_pressed("pick_down"):
@@ -481,6 +517,9 @@ func _menu_input(event: InputEvent) -> void:
 			2: pick_enemy = posmod(pick_enemy + d, tank_ids.size())
 	elif event.is_action_pressed("pick_ok") and menu_row == 3:
 		_start_battle()
+		return
+	elif event.is_action_pressed("pick_ok") and menu_row == 4:
+		_open_viewer()
 		return
 	elif event.is_action_pressed("pick_ok"):
 		menu_row = 3
@@ -648,6 +687,7 @@ func _show_menu() -> void:
 		"Your crew role:   ◀  %s  ▶" % role_name,
 		"Enemy:   ◀  %s  ▶" % TankDB.tank(tank_ids[pick_enemy])["name"],
 		"START BATTLE",
+		"TANK VIEWER",
 	]
 	var txt := "TANK SIM 1944\n\n"
 	for i in rows.size():
