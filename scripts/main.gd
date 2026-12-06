@@ -20,6 +20,9 @@ var role := "gunner"
 var player_ai  # AI crew of the player's tank
 var free_look_yaw := 0.0
 var free_look_pitch := -0.15
+var driver_view := false  # driver looking through the vision port
+var driver_look := 0.0  # driver periscope turned off the hull axis (radians)
+var vision_port: Control
 var callout_timer := 0.0
 var last_callout := ""
 # Loader minigame
@@ -223,6 +226,8 @@ func _start_battle() -> void:
 	log_lines.clear()
 	battle_time = 0.0
 	loading = false
+	driver_view = false
+	driver_look = 0.0
 	player = TankScript.new()
 	player.setup(tank_ids[pick_player], 0)
 	world_root.add_child(player)
@@ -273,7 +278,7 @@ func _role_help(r: String) -> String:
 		"gunner":
 			return "GUNNER: right stick aim, R2 fire, L2 sight, Y ammo. The AI drives and loads."
 		"driver":
-			return "DRIVER: left stick drive. Halt when the commander calls it so the gunner can fire. L2 vision port."
+			return "DRIVER: left stick drive. Halt when the commander calls it so the gunner can fire. L2 switches to the driver's vision port, right stick turns the periscope."
 		"loader":
 			return "LOADER: press the buttons shown to load. D-pad left/right picks the round. The AI drives and shoots."
 		"commander":
@@ -352,6 +357,11 @@ func _physics_process(delta: float) -> void:
 		"driver":
 			player.throttle = Input.get_axis("drive_back", "drive_fwd")
 			player.steer = Input.get_axis("turn_left", "turn_right")
+			if Input.is_action_just_pressed("zoom"):
+				driver_view = not driver_view
+			# Right stick turns the driver's periscope a little; it springs back to the front.
+			var lx := Input.get_axis("turret_left", "turret_right")
+			driver_look = lerpf(driver_look, lx * 0.6, 0.12)
 		"gunner":
 			player.turret_input = Input.get_axis("turret_left", "turret_right")
 			player.gun_input = Input.get_axis("gun_down", "gun_up")
@@ -545,11 +555,26 @@ func _update_camera() -> void:
 			camera.look_at(camera.global_position + look)
 			return
 		"driver":
-			if aim_mode:
-				camera.fov = lerpf(camera.fov, 45.0, 0.25)  # vision port
-				camera.global_position = player.global_position + Vector3.UP * (float(player.model["clearance"]) + float(player.model["hull_height"]) * 0.8) + hull_fwd * float(player.model["hull_length"]) * 0.35
-				camera.look_at(camera.global_position + hull_fwd)
+			if driver_view:
+				camera.fov = lerpf(camera.fov, 55.0, 0.25)
+				camera.near = 0.03
+				var eye: Vector3
+				if player.model.has("driver_eye"):
+					var e: Array = player.model["driver_eye"]
+					eye = player.to_global(Vector3(e[0], e[1], e[2]))
+				else:
+					eye = player.global_position + Vector3.UP * (float(player.model["clearance"]) + float(player.model["hull_height"]) * 0.8) + hull_fwd * float(player.model["hull_length"]) * 0.35
+				# Engine and track vibration grows with speed.
+				var sp := absf(float(player.speed))
+				var t := Time.get_ticks_msec() * 0.001
+				eye += player.global_transform.basis.y * (sin(t * 23.0) * 0.004 + sin(t * 7.3) * 0.006) * minf(sp, 12.0)
+				camera.global_position = eye
+				var up_v: Vector3 = player.global_transform.basis.y.normalized()
+				var fwd := hull_fwd.rotated(up_v, -driver_look)
+				fwd = fwd.rotated(fwd.cross(up_v).normalized(), -0.05)  # eyes a little below the horizon
+				camera.look_at(eye + fwd, player.global_transform.basis.y)
 				return
+			camera.near = 0.05
 			dir = hull_fwd
 	if aim_mode and role != "driver":
 		camera.fov = lerpf(camera.fov, 12.0, 0.25)
@@ -577,6 +602,13 @@ func _update_hud(delta: float) -> void:
 		cl += "%s %s: %s%s\n" % [mark, player.ROLE_NAMES[r], c["name"], you]
 	crew_label.text = cl
 	crosshair.visible = role in ["gunner", "commander"] or (role == "loader" and aim_mode)
+	vision_port.visible = role == "driver" and driver_view
+	if vision_port.visible:
+		vision_port.speed_kmh = float(player.speed) * 3.6
+		vision_port.throttle = float(player.throttle)
+		var f: Vector3 = -player.global_transform.basis.z
+		vision_port.heading_deg = fposmod(rad_to_deg(atan2(f.x, -f.z)), 360.0)
+		vision_port.look_deg = rad_to_deg(driver_look)
 	marker_timer -= delta
 	if marker_timer <= 0.0:
 		marker_timer = 0.1
@@ -668,6 +700,10 @@ func _build_ui() -> void:
 	marker = _hud_label(22)
 	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	marker.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	vision_port = preload("res://scripts/vision_port.gd").new()
+	vision_port.visible = false
+	hud_root.add_child(vision_port)
+	hud_root.move_child(vision_port, 0)  # under the text labels
 	hud_root.visible = false
 
 func _hud_label(size: int) -> Label:

@@ -87,6 +87,7 @@
           0.24
         ],
         "nose_frac": 0.44,
+        "driver_eye": [-0.55, 2.08, -1.82],
         "gun_pivot": [
           0.45,
           -0.95
@@ -176,6 +177,7 @@
         "barrel_length": 3.4,
         "color": [0.3, 0.34, 0.24],
         "nose_frac": 0.45,
+        "driver_eye": [-0.42, 1.52, -2.24],
         "gun_pivot": [
           0.42,
           -1.12
@@ -261,7 +263,7 @@
         "turret_width": 2.2,
         "turret_length": 2.55,
         "turret_height": 0.82,
-        "turret_z": -0.15,
+        "turret_z": 0.0,
         "barrel_length": 4.25,
         "color": [
           0.62,
@@ -269,6 +271,7 @@
           0.36
         ],
         "nose_frac": 0.32,
+        "driver_eye": [-0.55, 2.09, -1.94],
         "gun_pivot": [0.42, -1.2]
       },
       "ammo_fire_chance": 0.12

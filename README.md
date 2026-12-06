@@ -15,7 +15,7 @@ Pick your tank, your crew role and the enemy on the menu (D-pad, A to confirm), 
 | Role | What you do |
 |---|---|
 | Gunner | Right stick aims, R2 fires, L2 gun sight, Y asks the loader for other ammo. The AI drives and loads. |
-| Driver | Left stick drives, L2 vision port. Halt when the commander calls "short halt" so the gunner can shoot. |
+| Driver | Left stick drives. L2 switches between the outside view and the driver's vision port (armoured glass slit with speedometer, throttle and compass); right stick turns the periscope. Halt when the commander calls "short halt" so the gunner can shoot. |
 | Loader | Press the buttons shown (A, X, B) to load each round. D-pad left/right picks the next round. |
 | Commander | Right stick looks around, L2 binoculars, R2 points out the target to the gunner. D-pad up/down/left/right orders advance, reverse, turn 45°. A halts, B angles the hull. |
 

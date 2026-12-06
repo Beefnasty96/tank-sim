@@ -446,16 +446,16 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	var tx := 1.30
 	for s in [-1.0, 1.0]:
 		for i in 8:
-			var wz := -2.45 + i * 0.69
+			var wz := -2.26 + i * 0.579  # spacing measured from the Ausf. G side drawing
 			var outer := i % 2 == 0
 			# Outer stations carry a double wheel outside, inner stations sit between.
 			var xo := tx + (0.16 if outer else -0.05)
 			K.wheel(hull, 0.43, 0.1, Vector3(s * xo, 0.49, wz), m["rubber"], m["base"], s)
 			K.wheel(hull, 0.43, 0.1, Vector3(s * (xo - 0.22), 0.49, wz), m["rubber"], m["base"], s)
 		K.sprocket(hull, 0.38, 0.3, Vector3(s * tx, 0.82, -3.0), m["dark"], m["metal"])
-		K.wheel(hull, 0.33, 0.28, Vector3(s * tx, 0.6, 3.05), m["base"], m["dark"], s)
-	var top := PackedVector2Array([Vector2(-2.6, 1.0), Vector2(-1.0, 0.98), Vector2(1.0, 0.97), Vector2(2.6, 0.95)])
-	_tracks(hull, tx, 0.66, _track_path(-3.0, 0.82, 0.44, 3.05, 0.6, 0.39, top, -2.55, 2.6), m)
+		K.wheel(hull, 0.35, 0.28, Vector3(s * tx, 0.62, 2.45), m["base"], m["dark"], s)  # rear idler
+	var top := PackedVector2Array([Vector2(-2.6, 1.0), Vector2(-1.0, 0.98), Vector2(1.0, 0.97), Vector2(2.2, 0.98)])
+	_tracks(hull, tx, 0.66, _track_path(-3.0, 0.82, 0.44, 2.45, 0.62, 0.4, top, -2.45, 1.95), m)
 
 	# Turret: narrow curved front plate, sides sloped 25° that widen toward the rear,
 	# roof dropping slightly toward the front.
@@ -466,12 +466,12 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	]
 	K.loft(tur, rings, m["turret"], false)
 	# Commander's cast cupola with seven periscopes and AA ring, loader hatch, rear escape hatch.
-	K.cyl(tur, 0.36, 0.4, 0.25, Vector3(-0.42, 0.93, 0.5), m["turret"])
-	K.cyl(tur, 0.32, 0.32, 0.05, Vector3(-0.42, 1.07, 0.5), m["dark"])
+	K.cyl(tur, 0.36, 0.4, 0.25, Vector3(-0.36, 0.93, 0.6), m["turret"])
+	K.cyl(tur, 0.32, 0.32, 0.05, Vector3(-0.36, 1.07, 0.6), m["dark"])
 	for i in 7:
 		var a := TAU * i / 7.0
-		K.box(tur, Vector3(0.09, 0.07, 0.04), Vector3(-0.42 + cos(a) * 0.39, 0.97, 0.5 + sin(a) * 0.39), m["glass"], Vector3(0, -rad_to_deg(a) + 90.0, 0))
-	K.cyl(tur, 0.44, 0.44, 0.02, Vector3(-0.42, 1.1, 0.5), m["metal"], Vector3.ZERO, 20)
+		K.box(tur, Vector3(0.09, 0.07, 0.04), Vector3(-0.36 + cos(a) * 0.39, 0.97, 0.6 + sin(a) * 0.39), m["glass"], Vector3(0, -rad_to_deg(a) + 90.0, 0))
+	K.cyl(tur, 0.44, 0.44, 0.02, Vector3(-0.36, 1.1, 0.6), m["metal"], Vector3.ZERO, 20)
 	K.box(tur, Vector3(0.5, 0.04, 0.55), Vector3(0.38, 0.84, 0.0), m["dark"])
 	K.cyl(tur, 0.25, 0.25, 0.05, Vector3(0, 0.42, 1.34), m["dark"], Vector3(79, 0, 0))
 	# Gun: curved "chin" mantlet, 7.5 cm KwK 42 L/70 with double-baffle muzzle brake.
