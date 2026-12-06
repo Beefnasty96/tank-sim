@@ -1,0 +1,392 @@
+{
+  "_notes": "Armor: thickness_mm and angle_deg (from vertical). Penetration tables: mm of rolled homogeneous armor at 0 deg (normal impact) by range in metres. See docs/STEP1_DATA_AND_BALLISTICS.md for sources and which numbers are estimates.",
+  "tanks": {
+    "m4a3_75w": {
+      "name": "M4A3 (75)W Sherman",
+      "nation": "USA",
+      "year": 1944,
+      "mass_t": 30.6,
+      "engine_hp": 450,
+      "top_speed_kmh": 42,
+      "turret_traverse_deg_s": 24,
+      "hull_traverse_deg_s": 30,
+      "crew": 5,
+      "armor": {
+        "hull_front_upper": {
+          "thickness_mm": 63.5,
+          "angle_deg": 47
+        },
+        "hull_front_lower": {
+          "thickness_mm": 51,
+          "angle_deg": 56
+        },
+        "hull_side_upper": {
+          "thickness_mm": 38,
+          "angle_deg": 0
+        },
+        "hull_side_lower": {
+          "thickness_mm": 38,
+          "angle_deg": 0
+        },
+        "hull_rear": {
+          "thickness_mm": 38,
+          "angle_deg": 10
+        },
+        "hull_roof": {
+          "thickness_mm": 19,
+          "angle_deg": 90
+        },
+        "turret_front": {
+          "thickness_mm": 76.2,
+          "angle_deg": 30
+        },
+        "mantlet": {
+          "thickness_mm": 89,
+          "angle_deg": 0
+        },
+        "turret_side": {
+          "thickness_mm": 50.8,
+          "angle_deg": 5
+        },
+        "turret_rear": {
+          "thickness_mm": 50.8,
+          "angle_deg": 0
+        },
+        "turret_roof": {
+          "thickness_mm": 25,
+          "angle_deg": 90
+        }
+      },
+      "gun": {
+        "name": "75 mm M3 L/40",
+        "caliber_mm": 75,
+        "reload_s": 6.0,
+        "elevation_deg": [
+          -10,
+          25
+        ],
+        "ammo": [
+          "m61_apcbc",
+          "m72_ap"
+        ]
+      },
+      "model": {
+        "hull_length": 5.9,
+        "hull_width": 2.6,
+        "lower_width": 1.8,
+        "hull_height": 1.6,
+        "clearance": 0.45,
+        "turret_width": 1.9,
+        "turret_length": 2.0,
+        "turret_height": 0.85,
+        "turret_z": 0.1,
+        "barrel_length": 3.0,
+        "color": [
+          0.36,
+          0.37,
+          0.24
+        ]
+      },
+      "ammo_fire_chance": 0.06
+    },
+    "t34_85": {
+      "name": "T-34-85 (1944)",
+      "nation": "USSR",
+      "year": 1944,
+      "mass_t": 32.0,
+      "engine_hp": 500,
+      "top_speed_kmh": 54,
+      "turret_traverse_deg_s": 25,
+      "hull_traverse_deg_s": 32,
+      "crew": 5,
+      "armor": {
+        "hull_front_upper": {
+          "thickness_mm": 45,
+          "angle_deg": 60
+        },
+        "hull_front_lower": {
+          "thickness_mm": 45,
+          "angle_deg": 53
+        },
+        "hull_side_upper": {
+          "thickness_mm": 45,
+          "angle_deg": 40
+        },
+        "hull_side_lower": {
+          "thickness_mm": 45,
+          "angle_deg": 0
+        },
+        "hull_rear": {
+          "thickness_mm": 45,
+          "angle_deg": 48
+        },
+        "hull_roof": {
+          "thickness_mm": 20,
+          "angle_deg": 90
+        },
+        "turret_front": {
+          "thickness_mm": 90,
+          "angle_deg": 0
+        },
+        "mantlet": {
+          "thickness_mm": 90,
+          "angle_deg": 0
+        },
+        "turret_side": {
+          "thickness_mm": 75,
+          "angle_deg": 20
+        },
+        "turret_rear": {
+          "thickness_mm": 52,
+          "angle_deg": 10
+        },
+        "turret_roof": {
+          "thickness_mm": 20,
+          "angle_deg": 90
+        }
+      },
+      "gun": {
+        "name": "85 mm ZiS-S-53",
+        "caliber_mm": 85,
+        "reload_s": 8.0,
+        "elevation_deg": [
+          -5,
+          22
+        ],
+        "ammo": [
+          "br365k_aphe",
+          "br365p_apcr"
+        ]
+      },
+      "model": {
+        "hull_length": 6.1,
+        "hull_width": 3.0,
+        "lower_width": 2.2,
+        "hull_height": 1.3,
+        "clearance": 0.4,
+        "turret_width": 2.1,
+        "turret_length": 2.4,
+        "turret_height": 0.8,
+        "turret_z": -0.5,
+        "barrel_length": 4.6,
+        "color": [
+          0.29,
+          0.35,
+          0.22
+        ]
+      },
+      "ammo_fire_chance": 0.14
+    },
+    "panther_g": {
+      "name": "Panther Ausf. G",
+      "nation": "Germany",
+      "year": 1944,
+      "mass_t": 44.8,
+      "engine_hp": 700,
+      "top_speed_kmh": 46,
+      "turret_traverse_deg_s": 18,
+      "hull_traverse_deg_s": 25,
+      "crew": 5,
+      "armor": {
+        "hull_front_upper": {
+          "thickness_mm": 80,
+          "angle_deg": 55
+        },
+        "hull_front_lower": {
+          "thickness_mm": 50,
+          "angle_deg": 55
+        },
+        "hull_side_upper": {
+          "thickness_mm": 50,
+          "angle_deg": 30
+        },
+        "hull_side_lower": {
+          "thickness_mm": 40,
+          "angle_deg": 0
+        },
+        "hull_rear": {
+          "thickness_mm": 40,
+          "angle_deg": 30
+        },
+        "hull_roof": {
+          "thickness_mm": 16,
+          "angle_deg": 90
+        },
+        "turret_front": {
+          "thickness_mm": 110,
+          "angle_deg": 11
+        },
+        "mantlet": {
+          "thickness_mm": 100,
+          "angle_deg": 0
+        },
+        "turret_side": {
+          "thickness_mm": 45,
+          "angle_deg": 25
+        },
+        "turret_rear": {
+          "thickness_mm": 45,
+          "angle_deg": 25
+        },
+        "turret_roof": {
+          "thickness_mm": 16,
+          "angle_deg": 90
+        }
+      },
+      "gun": {
+        "name": "7.5 cm KwK 42 L/70",
+        "caliber_mm": 75,
+        "reload_s": 7.0,
+        "elevation_deg": [
+          -8,
+          18
+        ],
+        "ammo": [
+          "pzgr39_42_apcbc",
+          "pzgr40_42_apcr"
+        ]
+      },
+      "model": {
+        "hull_length": 6.9,
+        "hull_width": 3.3,
+        "lower_width": 2.4,
+        "hull_height": 1.55,
+        "clearance": 0.55,
+        "turret_width": 2.2,
+        "turret_length": 2.6,
+        "turret_height": 0.85,
+        "turret_z": -0.2,
+        "barrel_length": 5.6,
+        "color": [
+          0.62,
+          0.55,
+          0.36
+        ]
+      },
+      "ammo_fire_chance": 0.12
+    }
+  },
+  "ammo": {
+    "m61_apcbc": {
+      "name": "M61 APCBC-HE",
+      "type": "APCBC",
+      "caliber_mm": 75,
+      "mass_kg": 6.63,
+      "muzzle_velocity_ms": 618,
+      "has_explosive": true,
+      "penetration_0deg": {
+        "100": 88,
+        "500": 81,
+        "1000": 73,
+        "1500": 65,
+        "2000": 59
+      }
+    },
+    "m72_ap": {
+      "name": "M72 AP",
+      "type": "AP",
+      "caliber_mm": 75,
+      "mass_kg": 6.32,
+      "muzzle_velocity_ms": 619,
+      "has_explosive": false,
+      "penetration_0deg": {
+        "100": 109,
+        "500": 92,
+        "1000": 76,
+        "1500": 62,
+        "2000": 51
+      }
+    },
+    "br365k_aphe": {
+      "name": "BR-365K APHE",
+      "type": "APHE",
+      "caliber_mm": 85,
+      "mass_kg": 9.2,
+      "muzzle_velocity_ms": 792,
+      "has_explosive": true,
+      "penetration_0deg": {
+        "100": 143,
+        "500": 126,
+        "1000": 106,
+        "1500": 90,
+        "2000": 77
+      }
+    },
+    "br365p_apcr": {
+      "name": "BR-365P APCR",
+      "type": "APCR",
+      "caliber_mm": 85,
+      "mass_kg": 4.99,
+      "muzzle_velocity_ms": 1050,
+      "has_explosive": false,
+      "penetration_0deg": {
+        "100": 194,
+        "500": 160,
+        "1000": 120,
+        "1500": 90,
+        "2000": 65
+      }
+    },
+    "pzgr39_42_apcbc": {
+      "name": "PzGr. 39/42 APCBC-HE",
+      "type": "APCBC",
+      "caliber_mm": 75,
+      "mass_kg": 7.2,
+      "muzzle_velocity_ms": 935,
+      "has_explosive": true,
+      "penetration_0deg": {
+        "100": 159,
+        "500": 143,
+        "1000": 129,
+        "1500": 114,
+        "2000": 103
+      }
+    },
+    "pzgr40_42_apcr": {
+      "name": "PzGr. 40/42 APCR",
+      "type": "APCR",
+      "caliber_mm": 75,
+      "mass_kg": 4.75,
+      "muzzle_velocity_ms": 1130,
+      "has_explosive": false,
+      "penetration_0deg": {
+        "100": 224,
+        "500": 201,
+        "1000": 172,
+        "1500": 147,
+        "2000": 122
+      }
+    }
+  },
+  "ammo_types": {
+    "_notes": "slope_exponent k: effective = t / cos(angle)^k. normalization_deg: how much the shell turns toward the plate normal on impact. Ricochet chance rises linearly from ricochet_start_deg to ricochet_full_deg (angle from plate normal).",
+    "AP": {
+      "slope_exponent": 1.2,
+      "normalization_deg": 4,
+      "ricochet_start_deg": 65,
+      "ricochet_full_deg": 75,
+      "drag_per_km": 0.1
+    },
+    "APHE": {
+      "slope_exponent": 1.3,
+      "normalization_deg": 2,
+      "ricochet_start_deg": 62,
+      "ricochet_full_deg": 72,
+      "drag_per_km": 0.1
+    },
+    "APCBC": {
+      "slope_exponent": 1.15,
+      "normalization_deg": 4,
+      "ricochet_start_deg": 68,
+      "ricochet_full_deg": 78,
+      "drag_per_km": 0.09
+    },
+    "APCR": {
+      "slope_exponent": 1.5,
+      "normalization_deg": 0,
+      "ricochet_start_deg": 60,
+      "ricochet_full_deg": 70,
+      "drag_per_km": 0.22
+    }
+  }
+}
