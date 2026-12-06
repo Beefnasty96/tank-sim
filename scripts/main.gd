@@ -24,6 +24,7 @@ const OWN_TANK_LAYER := 1 << 19  # render layer for the player's own tank (hidde
 var loader_look := 0.0  # loader periscope turned off the turret axis (radians)
 var driver_look := 0.0  # driver periscope turned off the hull axis (radians)
 var vision_port: Control
+var hit_cam: Control
 var callout_timer := 0.0
 var last_callout := ""
 # Loader minigame
@@ -325,6 +326,8 @@ func report_hit(info: Dictionary) -> void:
 	if info["damage"] != "":
 		line += " - " + info["damage"]
 	_log(line)
+	if hit_cam and not autoplay and (info["shooter"] == player or info["target"] == player):
+		hit_cam.show_hit(info, info["shooter"] == player)
 
 func _log(line: String) -> void:
 	if autoplay:
@@ -731,6 +734,8 @@ func _build_ui() -> void:
 	vision_port.visible = false
 	hud_root.add_child(vision_port)
 	hud_root.move_child(vision_port, 0)  # under the text labels
+	hit_cam = preload("res://scripts/hit_cam.gd").new()
+	hud_root.add_child(hit_cam)
 	hud_root.visible = false
 
 func _hud_label(size: int) -> Label:

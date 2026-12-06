@@ -83,16 +83,33 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 		"thickness_mm": thick, "ammo": ammo["name"], "damage": "",
 	}
 	info.merge(res)
+	# For the x-ray hit camera: where and how it struck, in the target's own frame.
+	var inv: Basis = tank.global_transform.basis.inverse()
+	info["hit_local"] = tank.to_local(hit.position)
+	info["dir_local"] = (inv * velocity).normalized()
+	info["normal_local"] = (inv * hit.normal).normalized()
+	info["turret_yaw"] = tank.turret.rotation.y
+	info["gun_pitch"] = tank.gun_pivot.rotation.x
+	var crew_before := {}
+	for r in tank.crew:
+		crew_before[r] = tank.crew[r]["ok"]
+	info["crew_before"] = crew_before
 	if ricocheted and res["result"] == Ballistics.Result.PENETRATION:
 		info["result"] = Ballistics.Result.NO_PENETRATION  # a deflected shell has lost its punch
 	match info["result"]:
 		Ballistics.Result.PENETRATION:
 			info["damage"] = tank.take_penetration(zone, res["excess_mm"], ammo, rng)
+			var hurt := []
+			for r in tank.crew:
+				if crew_before[r] and not tank.crew[r]["ok"]:
+					hurt.append(r)
+			info["hurt_roles"] = hurt
 			_impact_fx(hit.position, Color(1.0, 0.4, 0.1))
 			_report(info)
 			queue_free()
 		Ballistics.Result.RICOCHET:
 			_impact_fx(hit.position, Color(1.0, 1.0, 0.8))
+			info["bounce_local"] = (inv * velocity.bounce(hit.normal)).normalized()
 			_report(info)
 			velocity = velocity.bounce(hit.normal) * 0.5
 			global_position = hit.position + hit.normal * 0.05

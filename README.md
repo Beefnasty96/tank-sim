@@ -14,6 +14,8 @@ Pick your tank, your crew role and the enemy on the menu (D-pad, A to confirm), 
 
 The battle is first person only: you see what your crewman would see from his real seat, and nothing else. The enemy crew is limited the same way. Each of its crewmen can only spot you from his own station (commander head out, gunner through his narrow sight, driver and radio operator through their ports, loader through his periscope). Moving, firing and closing the range make you easier to spot. Once they lose sight of you they work from where they last saw you.
 
+After every hit, yours or the enemy's, an x-ray hit camera plays in the top right for a few seconds. It shows a see-through copy of the tank that was hit, with its crew, ammunition, engine, fuel and gun breech, the plate that was struck, and the shell's path: stopped, glancing off, or punching through with a spray of spall. Wounded crew and damaged parts turn red.
+
 | Role | What you do |
 |---|---|
 | Gunner | You see only through the gun sight. Right stick aims, R2 fires, L2 switches to high power, Y asks the loader for other ammo. Put the range mark (numbers are hundreds of metres) on the target. The AI drives and loads. |
