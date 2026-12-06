@@ -12,12 +12,14 @@ Every push to `main` builds the APK in GitHub Actions. Bumping `version/name` in
 
 Pick your tank, your crew role and the enemy on the menu (D-pad, A to confirm), then fight one AI tank about 1.2 km away. Each tank has a crew of five (commander, gunner, loader, driver, radio operator). You crew one station and the AI crews the rest. If you are wounded, a crewmate takes your seat and you carry on as them.
 
+The battle is first person only: you see what your crewman would see from his real seat, and nothing else. The enemy crew is limited the same way. Each of its crewmen can only spot you from his own station (commander head out, gunner through his narrow sight, driver and radio operator through their ports, loader through his periscope). Moving, firing and closing the range make you easier to spot. Once they lose sight of you they work from where they last saw you.
+
 | Role | What you do |
 |---|---|
-| Gunner | Right stick aims, R2 fires, L2 gun sight, Y asks the loader for other ammo. The AI drives and loads. |
-| Driver | Left stick drives. L2 switches between the outside view and the driver's vision port (armoured glass slit with speedometer, throttle and compass); right stick turns the periscope. Halt when the commander calls "short halt" so the gunner can shoot. |
-| Loader | Press the buttons shown (A, X, B) to load each round. D-pad left/right picks the next round. |
-| Commander | Right stick looks around, L2 binoculars, R2 points out the target to the gunner. D-pad up/down/left/right orders advance, reverse, turn 45°. A halts, B angles the hull. |
+| Gunner | You see only through the gun sight. Right stick aims, R2 fires, L2 switches to high power, Y asks the loader for other ammo. Put the range mark (numbers are hundreds of metres) on the target. The AI drives and loads. |
+| Driver | You see through the driver's vision port (armoured glass slit with speedometer, throttle and compass). Left stick drives, right stick turns your periscope. Halt when the commander calls "short halt" so the gunner can shoot. |
+| Loader | Press the buttons shown (A, X, B) to load each round. D-pad left/right picks the next round. You look out through your periscope; the right stick turns it. |
+| Commander | Head out of your hatch, at its real spot on the turret. Right stick looks around, L2 binoculars, R2 points out the target to the gunner. D-pad up/down/left/right orders advance, reverse, turn 45°. A halts, B angles the hull. |
 
 ### Tank viewer
 

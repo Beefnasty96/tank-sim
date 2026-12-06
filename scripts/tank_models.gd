@@ -468,6 +468,7 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 		K.box(tur, Vector3(0.09, 0.07, 0.04), Vector3(-0.36 + cos(a) * 0.39, 0.97, 0.6 + sin(a) * 0.39), m["glass"], Vector3(0, -rad_to_deg(a) + 90.0, 0))
 	K.cyl(tur, 0.44, 0.44, 0.02, Vector3(-0.36, 1.1, 0.6), m["metal"], Vector3.ZERO, 20)
 	K.box(tur, Vector3(0.5, 0.04, 0.55), Vector3(0.38, 0.84, 0.0), m["dark"])
+	_periscope(tur, Vector3(0.4, 0.84, -0.32), m)  # loader's periscope
 	K.cyl(tur, 0.25, 0.25, 0.05, Vector3(0, 0.42, 1.34), m["dark"], Vector3(79, 0, 0))
 	# Gun: Ausf. G mantlet, a half-round cast shield with a flat back sitting against the turret
 	# front plate, small chin lip below; 7.5 cm KwK 42 L/70 with double-baffle muzzle brake.

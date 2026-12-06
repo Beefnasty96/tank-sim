@@ -314,7 +314,32 @@ func aim_toward(world_dir: Vector3, delta: float) -> float:
 func barrel_dir() -> Vector3:
 	return -muzzle.global_transform.basis.z
 
+## Where each crew member's eyes are (world space), from the model's station data:
+## commander head out of the hatch, gunner at the sight, loader at his periscope,
+## driver and radio operator at their vision ports.
+func station_eye(role: String) -> Vector3:
+	var e: Array
+	match role:
+		"commander":
+			e = model.get("commander_eye", [0.0, 1.4, 0.4])
+			return turret.to_global(Vector3(e[0], e[1], e[2]))
+		"loader":
+			e = model.get("loader_eye", [0.4, 1.0, -0.3])
+			return turret.to_global(Vector3(e[0], e[1], e[2]))
+		"gunner":
+			e = model.get("gunner_eye", [-0.25, 0.1, -0.4])
+			return gun_pivot.to_global(Vector3(e[0], e[1], e[2]))
+		"radio":
+			e = model.get("driver_eye", [-0.5, 1.8, -1.8])
+			return to_global(Vector3(-float(e[0]), e[1], e[2]))
+		_:
+			e = model.get("driver_eye", [-0.5, 1.8, -1.8])
+			return to_global(Vector3(e[0], e[1], e[2]))
+
+var last_fire_time := -100.0
+
 func _fire() -> void:
+	last_fire_time = Time.get_ticks_msec() * 0.001
 	reload_left = reload_time()
 	var shell := ShellScript.new()
 	get_tree().current_scene.add_child(shell)

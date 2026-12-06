@@ -87,6 +87,9 @@
           0.24
         ],
         "nose_frac": 0.44,
+        "commander_eye": [0.35, 1.45, 0.3],
+        "gunner_eye": [0.18, 0.1, -0.31],
+        "loader_eye": [-0.45, 1.03, -0.37],
         "driver_eye": [-0.55, 2.08, -1.82],
         "gun_pivot": [
           0.45,
@@ -177,6 +180,9 @@
         "barrel_length": 3.4,
         "color": [0.3, 0.34, 0.24],
         "nose_frac": 0.45,
+        "commander_eye": [-0.45, 1.48, 0.55],
+        "gunner_eye": [-0.2, 0.1, -0.4],
+        "loader_eye": [0.45, 0.92, -0.26],
         "driver_eye": [-0.42, 1.52, -2.24],
         "gun_pivot": [
           0.42,
@@ -271,6 +277,9 @@
           0.36
         ],
         "nose_frac": 0.32,
+        "commander_eye": [-0.36, 1.5, 0.6],
+        "gunner_eye": [-0.3, 0.1, -0.38],
+        "loader_eye": [0.4, 0.93, -0.36],
         "driver_eye": [-0.55, 2.09, -1.94],
         "gun_pivot": [0.42, -1.04]
       },

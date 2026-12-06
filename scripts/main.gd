@@ -20,7 +20,8 @@ var role := "gunner"
 var player_ai  # AI crew of the player's tank
 var free_look_yaw := 0.0
 var free_look_pitch := -0.15
-var driver_view := false  # driver looking through the vision port
+const OWN_TANK_LAYER := 1 << 19  # render layer for the player's own tank (hidden in the gun sight)
+var loader_look := 0.0  # loader periscope turned off the turret axis (radians)
 var driver_look := 0.0  # driver periscope turned off the hull axis (radians)
 var vision_port: Control
 var callout_timer := 0.0
@@ -226,8 +227,10 @@ func _start_battle() -> void:
 	log_lines.clear()
 	battle_time = 0.0
 	loading = false
-	driver_view = false
 	driver_look = 0.0
+	loader_look = 0.0
+	free_look_yaw = 0.0
+	free_look_pitch = 0.0
 	player = TankScript.new()
 	player.setup(tank_ids[pick_player], 0)
 	world_root.add_child(player)
@@ -237,6 +240,7 @@ func _start_battle() -> void:
 	world_root.add_child(enemy)
 	enemy.global_position = Vector3(randf_range(-300, 300), 0.2, -600)
 	enemy.rotation.y = PI
+	_mark_own_tank(player)
 	player.knocked_out.connect(_on_knocked_out)
 	enemy.knocked_out.connect(_on_knocked_out)
 	player.crew_hit.connect(_on_player_crew_hit)
@@ -276,13 +280,13 @@ func _assign_role(r: String, first: bool) -> void:
 func _role_help(r: String) -> String:
 	match r:
 		"gunner":
-			return "GUNNER: right stick aim, R2 fire, L2 sight, Y ammo. The AI drives and loads."
+			return "GUNNER: you see only through the gun sight. Right stick aim, R2 fire, L2 high power, Y ammo.\nPut the range mark (in 100 m) on the target. The AI drives and loads."
 		"driver":
-			return "DRIVER: left stick drive. Halt when the commander calls it so the gunner can fire. L2 switches to the driver's vision port, right stick turns the periscope."
+			return "DRIVER: you see through your vision port. Left stick drive, right stick turns your periscope.\nHalt when the commander calls it so the gunner can fire."
 		"loader":
-			return "LOADER: press the buttons shown to load. D-pad left/right picks the round. The AI drives and shoots."
+			return "LOADER: press the buttons shown to load. D-pad left/right picks the round.\nRight stick turns your periscope. The AI drives and shoots."
 		"commander":
-			return "COMMANDER: right stick look, R2 point out target, L2 binoculars.\nD-pad: up advance, down reverse, left/right turn 45°.  A halt, B angle hull, Y ammo."
+			return "COMMANDER: head out of the hatch. Right stick look, L2 binoculars, R2 point out target.\nD-pad: up advance, down reverse, left/right turn 45°.  A halt, B angle hull, Y ammo."
 	return ""
 
 func _on_player_crew_hit(_t, r: String, who: String) -> void:
@@ -357,8 +361,6 @@ func _physics_process(delta: float) -> void:
 		"driver":
 			player.throttle = Input.get_axis("drive_back", "drive_fwd")
 			player.steer = Input.get_axis("turn_left", "turn_right")
-			if Input.is_action_just_pressed("zoom"):
-				driver_view = not driver_view
 			# Right stick turns the driver's periscope a little; it springs back to the front.
 			var lx := Input.get_axis("turret_left", "turret_right")
 			driver_look = lerpf(driver_look, lx * 0.6, 0.12)
@@ -372,6 +374,10 @@ func _physics_process(delta: float) -> void:
 			var rate := 0.5 if aim_mode else 1.6
 			free_look_yaw -= look.x * rate * delta
 			free_look_pitch = clampf(free_look_pitch + look.y * rate * 0.5 * delta, -0.5, 0.35)
+		"loader":
+			# The loader's periscope turns all the way round on its mount.
+			loader_look += Input.get_axis("turret_left", "turret_right") * 1.2 * delta
+			loader_look = wrapf(loader_look, -PI, PI)
 	_crew_callouts(delta)
 	_loader_game(delta)
 
@@ -385,7 +391,7 @@ func _crew_callouts(delta: float) -> void:
 		return
 	var ai = player_ai
 	var cmd: String = "Commander" if player.crew_ok("commander") else "Gunner"
-	if ai.has_los:
+	if ai.spotted:
 		var spot := "%s: Enemy tank, %d o'clock, %d metres!" % [cmd, ai.clock_position(), int(round(ai.dist / 50.0) * 50)]
 		if role == "driver" and absf(player.speed) > 1.0 and player.reload_left <= 0.5:
 			_radio(spot + "  Driver, short halt!")
@@ -395,8 +401,10 @@ func _crew_callouts(delta: float) -> void:
 			_radio("%s: Load %s! Hurry!" % [cmd, player.current_ammo()["name"]])
 		else:
 			_radio(spot)
-	elif ai.no_los_time > 4.0:
+	elif ai.unseen_time < 60.0 and ai.unseen_time > 3.0:
 		_radio("%s: Lost sight of him. Enemy last seen %d o'clock." % [cmd, ai.clock_position()])
+	elif ai.unseen_time >= 60.0 and fmod(battle_time, 8.0) < 1.0:
+		_radio("%s: No contact. Enemy armour reported around %d o'clock. Eyes open." % [cmd, ai.clock_position()])
 
 ## Loader station: each round takes three button presses with real handling time between them.
 func _loader_game(delta: float) -> void:
@@ -537,55 +545,50 @@ func _menu_input(event: InputEvent) -> void:
 		menu_row = 3
 	_show_menu()
 
+## First person only: you see what your crewman sees from his real seat in the tank.
 func _update_camera() -> void:
 	if not is_instance_valid(player):
 		return
-	var dir: Vector3 = player.barrel_dir()
-	var hull_fwd: Vector3 = -player.global_transform.basis.z
+	var hb: Basis = player.global_transform.basis
+	var hull_fwd: Vector3 = -hb.z
+	var up_v: Vector3 = hb.y.normalized()
+	camera.near = 0.03
+	camera.cull_mask = 0xFFFFF
+	var eye: Vector3 = player.station_eye(role)
+	var look := hull_fwd
+	var target_fov := 60.0
 	match role:
 		"commander":
-			var look := Vector3(-sin(free_look_yaw), 0, -cos(free_look_yaw)).rotated(
-				Vector3(-sin(free_look_yaw), 0, -cos(free_look_yaw)).cross(Vector3.UP).normalized(), free_look_pitch)
-			if aim_mode:
-				camera.fov = lerpf(camera.fov, 9.0, 0.25)  # binoculars
-				camera.global_position = player.turret.global_position + Vector3.UP * 1.4
-			else:
-				camera.fov = lerpf(camera.fov, 65.0, 0.25)
-				camera.global_position = player.turret.global_position - look * 10.0 + Vector3.UP * 4.5
-			camera.look_at(camera.global_position + look)
-			return
-		"driver":
-			if driver_view:
-				camera.fov = lerpf(camera.fov, 55.0, 0.25)
-				camera.near = 0.03
-				var eye: Vector3
-				if player.model.has("driver_eye"):
-					var e: Array = player.model["driver_eye"]
-					eye = player.to_global(Vector3(e[0], e[1], e[2]))
-				else:
-					eye = player.global_position + Vector3.UP * (float(player.model["clearance"]) + float(player.model["hull_height"]) * 0.8) + hull_fwd * float(player.model["hull_length"]) * 0.35
-				# Engine and track vibration grows with speed.
-				var sp := absf(float(player.speed))
-				var t := Time.get_ticks_msec() * 0.001
-				eye += player.global_transform.basis.y * (sin(t * 23.0) * 0.004 + sin(t * 7.3) * 0.006) * minf(sp, 12.0)
-				camera.global_position = eye
-				var up_v: Vector3 = player.global_transform.basis.y.normalized()
-				var fwd := hull_fwd.rotated(up_v, -driver_look)
-				fwd = fwd.rotated(fwd.cross(up_v).normalized(), -0.05)  # eyes a little below the horizon
-				camera.look_at(eye + fwd, player.global_transform.basis.y)
-				return
-			camera.near = 0.05
-			dir = hull_fwd
-	if aim_mode and role != "driver":
-		camera.fov = lerpf(camera.fov, 12.0, 0.25)
-		camera.global_position = player.gun_pivot.global_position + Vector3.UP * 0.6 - dir * 0.5
-		camera.look_at(camera.global_position + dir)
-	else:
-		camera.fov = lerpf(camera.fov, 65.0, 0.25)
-		var flat := Vector3(dir.x, 0, dir.z).normalized()
-		var target: Vector3 = player.turret.global_position + flat * 40.0 + Vector3.UP * 1.0
-		camera.global_position = player.turret.global_position - flat * 11.0 + Vector3.UP * 4.0
-		camera.look_at(target)
+			# Head out of the hatch: free look all round, L2 raises the binoculars.
+			var local := Vector3(-sin(free_look_yaw), 0, -cos(free_look_yaw))
+			local = local.rotated(local.cross(Vector3.UP).normalized(), free_look_pitch)
+			look = (hb * local).normalized()
+			target_fov = 8.0 if aim_mode else 70.0
+		"gunner":
+			# Through the gun sight: low power normally, L2 for high power. Own gun is not in view.
+			look = player.barrel_dir()
+			target_fov = 9.0 if aim_mode else 22.0
+			camera.cull_mask = 0xFFFFF & ~OWN_TANK_LAYER
+		"loader":
+			# Loader's periscope, turned with the right stick.
+			var tf: Vector3 = -player.turret.global_transform.basis.z
+			look = tf.rotated(up_v, -loader_look)
+			look = look.rotated(look.cross(up_v).normalized(), -0.03)
+			target_fov = 45.0
+		_:
+			# Driver's vision port; right stick turns his periscope a little.
+			var sp := absf(float(player.speed))
+			var t := Time.get_ticks_msec() * 0.001
+			eye += up_v * (sin(t * 23.0) * 0.004 + sin(t * 7.3) * 0.006) * minf(sp, 12.0)
+			look = hull_fwd.rotated(up_v, -driver_look)
+			look = look.rotated(look.cross(up_v).normalized(), -0.05)
+			target_fov = 55.0
+	# Inside the turret the gunner can't see his own gun; everyone else sees their tank.
+	for v in player.visuals:
+		v.visible = role != "gunner"
+	camera.fov = lerpf(camera.fov, target_fov, 0.3)
+	camera.global_position = eye
+	camera.look_at(eye + look, up_v if role != "gunner" else Vector3.UP)
 
 func _update_hud(delta: float) -> void:
 	var a: Dictionary = player.current_ammo()
@@ -601,25 +604,38 @@ func _update_hud(delta: float) -> void:
 		var you := " ◀ YOU" if r == role else ""
 		cl += "%s %s: %s%s\n" % [mark, player.ROLE_NAMES[r], c["name"], you]
 	crew_label.text = cl
-	crosshair.visible = role in ["gunner", "commander"] or (role == "loader" and aim_mode)
-	vision_port.visible = role == "driver" and driver_view
-	if vision_port.visible:
-		vision_port.speed_kmh = float(player.speed) * 3.6
-		vision_port.throttle = float(player.throttle)
-		var f: Vector3 = -player.global_transform.basis.z
-		vision_port.heading_deg = fposmod(rad_to_deg(atan2(f.x, -f.z)), 360.0)
-		vision_port.look_deg = rad_to_deg(driver_look)
-	marker_timer -= delta
-	if marker_timer <= 0.0:
-		marker_timer = 0.1
-		marker_pos = _predict_impact()
-	if role == "gunner" and marker_pos != Vector3.ZERO and not camera.is_position_behind(marker_pos):
-		marker.visible = true
-		var sp := camera.unproject_position(marker_pos)
-		marker.position = sp - marker.size * 0.5
-		marker.text = "◎\n%d m" % int(player.muzzle.global_position.distance_to(marker_pos))
-	else:
-		marker.visible = false
+	crosshair.visible = role == "commander"
+	vision_port.visible = state == State.BATTLE
+	vision_port.mode = role if role in ["driver", "gunner", "loader"] else ("binoculars" if aim_mode else "commander")
+	vision_port.speed_kmh = float(player.speed) * 3.6
+	vision_port.throttle = float(player.throttle)
+	var f: Vector3 = -player.global_transform.basis.z
+	vision_port.heading_deg = fposmod(rad_to_deg(atan2(f.x, -f.z)), 360.0)
+	vision_port.look_deg = rad_to_deg(driver_look if role == "driver" else loader_look)
+	if role == "gunner":
+		vision_port.fov_deg = camera.fov
+		vision_port.ladder = _range_ladder()
+		vision_port.high_power = aim_mode
+	marker.visible = false
+
+## Gun sight range scale: how far the gun must be raised above the line of sight to hit at
+## each range with the loaded round. The gunner puts the mark for the range on the target.
+func _range_ladder() -> Array:
+	var a: Dictionary = player.current_ammo()
+	var out := []
+	for r in [400, 800, 1200, 1600, 2000]:
+		var v0 := float(a["muzzle_velocity_ms"])
+		var vavg: float = v0 * exp(-float(a["drag_per_km"]) * r / 2000.0)
+		var t: float = r / vavg
+		out.append([r, atan(0.5 * 9.81 * t * t / r)])
+	return out
+
+## Puts the player's own tank on its own render layer so the gun sight can leave it out.
+func _mark_own_tank(t: Node) -> void:
+	for c in t.get_children():
+		if c is VisualInstance3D:
+			c.layers = 1 | OWN_TANK_LAYER
+		_mark_own_tank(c)
 
 ## Steps the current shell's flight to show where it would land (gun sight helper).
 func _predict_impact() -> Vector3:
