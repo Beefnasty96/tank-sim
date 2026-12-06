@@ -112,12 +112,17 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	# Upper hull: 47° glacis from the nose up to the roof, flat roof, vertical rear plate.
 	# Rear plate leans in about 20° (bottom further back), so each side panel ends in a
 	# slanted edge, as on the real welded M4A3 hull.
-	K.prism(hull, PackedVector2Array([Vector2(-2.74, 1.12), Vector2(-1.86, roof), Vector2(2.52, roof),
-		Vector2(2.84, 1.03), Vector2(-2.66, 1.03)]), -1.31, 1.31, m["base"])
+	# The top is level over the fighting compartment, then slopes down towards the rear.
+	var deck_start := 0.3
+	var rear_top := roof - 0.24
+	var slope := atan2(roof - rear_top, 2.52 - deck_start)
+	K.prism(hull, PackedVector2Array([Vector2(-2.74, 1.12), Vector2(-1.86, roof), Vector2(deck_start, roof),
+		Vector2(2.52, rear_top), Vector2(2.84, 1.03), Vector2(-2.66, 1.03)]), -1.31, 1.31, m["base"])
 	for s in [-1.0, 1.0]:
 		# Heavy lip along the bottom of each sponson and a weld flange along the top edge.
 		K.box(hull, Vector3(0.05, 0.06, 5.5), Vector3(s * 1.32, 1.04, 0.09), m["base"])
-		K.box(hull, Vector3(0.04, 0.03, 4.35), Vector3(s * 1.315, roof - 0.015, 0.33), m["base"])
+		K.box(hull, Vector3(0.04, 0.03, 2.16), Vector3(s * 1.315, roof - 0.015, -0.78), m["base"])
+		K.box(hull, Vector3(0.04, 0.03, 2.24), Vector3(s * 1.315, (roof + rear_top) * 0.5 - 0.015, (deck_start + 2.52) * 0.5), m["base"], Vector3(rad_to_deg(slope), 0, 0))
 	# Bulbous cast transmission cover: a fat half-round nose with flanges and final drive bulges.
 	K.cyl(hull, 0.44, 0.44, 2.02, Vector3(0, 0.78, -2.5), m["base"], Vector3(0, 0, 90), 20)
 	K.box(hull, Vector3(2.1, 0.06, 0.1), Vector3(0, 1.14, -2.78), m["base"], Vector3(-47, 0, 0))
@@ -151,39 +156,43 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 		K.box(hull, Vector3(0.42, 0.025, 0.25), Vector3(s * 1.08, 1.04, 2.96), m["base"])
 		# Pioneer tools on the sponson side: shovel, pick handle, crowbar with brackets.
 		var tx0: float = s * 1.345
-		K.cyl(hull, 0.02, 0.02, 1.25, Vector3(tx0, 1.62, 0.95), m["dark"], Vector3(90, 0, 0), 6)
-		K.box(hull, Vector3(0.02, 0.2, 0.25), Vector3(tx0, 1.62, 1.68), m["base"])
-		K.cyl(hull, 0.018, 0.018, 1.4, Vector3(tx0, 1.42, 0.85), m["dark"], Vector3(90, 0, 0), 6)
+		K.cyl(hull, 0.02, 0.02, 1.25, Vector3(tx0, 1.55, 0.95), m["dark"], Vector3(90, 0, 0), 6)
+		K.box(hull, Vector3(0.02, 0.2, 0.25), Vector3(tx0, 1.5, 1.68), m["base"])
+		K.cyl(hull, 0.018, 0.018, 1.4, Vector3(tx0, 1.35, 0.85), m["dark"], Vector3(90, 0, 0), 6)
 		for bz in [0.4, 1.3]:
-			K.box(hull, Vector3(0.04, 0.32, 0.04), Vector3(tx0 - s * 0.01, 1.52, bz), m["base"])
+			K.box(hull, Vector3(0.04, 0.3, 0.04), Vector3(tx0 - s * 0.01, 1.45, bz), m["base"])
 		# Stars on the hull sides.
 		K.star(hull, 0.3, Vector3(s * 1.318, 1.47, -0.55), Vector3(0, s * 90.0, 0), white)
 	K.star(hull, 0.26, Vector3(-0.35, 1.53, -2.345), Vector3(-133, 0, 0), white)
-	# Engine deck: hinged top plates, fuel filler caps and the big rear grille doors.
-	K.box(hull, Vector3(2.0, 0.05, 0.9), Vector3(0, roof + 0.02, 1.1), m["base"])
-	K.box(hull, Vector3(0.04, 0.02, 0.9), Vector3(0, roof + 0.05, 1.1), m["dark"])
-	K.box(hull, Vector3(2.1, 0.035, 0.85), Vector3(0, roof + 0.015, 2.02), m["dark"])
+	# Engine deck (on the slope): hinged top plates, filler caps, the big rear grille doors.
+	var deck := Node3D.new()
+	deck.position = Vector3(0, roof, deck_start)
+	deck.rotation_degrees = Vector3(rad_to_deg(slope), 0, 0)
+	hull.add_child(deck)
+	K.box(deck, Vector3(2.0, 0.05, 0.9), Vector3(0, 0.02, 0.8), m["base"])
+	K.box(deck, Vector3(0.04, 0.02, 0.9), Vector3(0, 0.05, 0.8), m["dark"])
+	K.box(deck, Vector3(2.1, 0.035, 0.85), Vector3(0, 0.015, 1.72), m["dark"])
 	for i in 8:
-		K.box(hull, Vector3(2.05, 0.02, 0.03), Vector3(0, roof + 0.04, 1.67 + i * 0.1), m["base"])
+		K.box(deck, Vector3(2.05, 0.02, 0.03), Vector3(0, 0.04, 1.37 + i * 0.1), m["base"])
 	for x in [-0.95, 0.95]:
-		K.cyl(hull, 0.08, 0.08, 0.04, Vector3(x, roof + 0.03, 0.7), m["dark"])
-		K.cyl(hull, 0.06, 0.06, 0.04, Vector3(x * 0.6, roof + 0.03, 1.5), m["dark"])
+		K.cyl(deck, 0.08, 0.08, 0.04, Vector3(x, 0.03, 0.4), m["dark"])
+		K.cyl(deck, 0.06, 0.06, 0.04, Vector3(x * 0.6, 0.03, 1.2), m["dark"])
 	# Rear plate: two air cleaners, tail lights with guards, tow pintle; below it the
 	# exhaust deflector over the lower hull and the idler brackets.
 	var rp := Node3D.new()  # aligned with the sloped rear plate, +Z pointing out of it
-	rp.position = Vector3(0, (roof + 1.03) * 0.5, 2.68)
-	rp.rotation_degrees = Vector3(-20, 0, 0)
+	rp.position = Vector3(0, (rear_top + 1.03) * 0.5, 2.68)
+	rp.rotation_degrees = Vector3(-rad_to_deg(atan2(2.84 - 2.52, rear_top - 1.03)), 0, 0)
 	hull.add_child(rp)
 	for x in [-0.72, 0.72]:
-		K.cyl(rp, 0.15, 0.15, 0.6, Vector3(x, 0.0, 0.17), m["base"], Vector3.ZERO, 12)
-		K.cyl(rp, 0.16, 0.16, 0.04, Vector3(x, 0.31, 0.17), m["base"], Vector3.ZERO, 12)
-		K.box(rp, Vector3(0.06, 0.48, 0.12), Vector3(x, 0.0, 0.06), m["base"])
+		K.cyl(rp, 0.15, 0.15, 0.5, Vector3(x, -0.02, 0.17), m["base"], Vector3.ZERO, 12)
+		K.cyl(rp, 0.16, 0.16, 0.04, Vector3(x, 0.24, 0.17), m["base"], Vector3.ZERO, 12)
+		K.box(rp, Vector3(0.06, 0.4, 0.12), Vector3(x, -0.02, 0.06), m["base"])
 	for x in [-1.12, 1.12]:
-		K.box(rp, Vector3(0.12, 0.09, 0.07), Vector3(x, 0.25, 0.05), m["dark"])
-		K.box(rp, Vector3(0.18, 0.02, 0.12), Vector3(x, 0.33, 0.07), m["base"])
+		K.box(rp, Vector3(0.12, 0.09, 0.07), Vector3(x, 0.18, 0.05), m["dark"])
+		K.box(rp, Vector3(0.18, 0.02, 0.12), Vector3(x, 0.26, 0.07), m["base"])
 		for dx in [-0.08, 0.08]:
-			K.box(rp, Vector3(0.02, 0.15, 0.02), Vector3(x + dx, 0.26, 0.12), m["base"])
-	K.box(rp, Vector3(0.3, 0.12, 0.12), Vector3(0, -0.35, 0.07), m["dark"])  # tow pintle
+			K.box(rp, Vector3(0.02, 0.15, 0.02), Vector3(x + dx, 0.19, 0.12), m["base"])
+	K.box(rp, Vector3(0.3, 0.12, 0.12), Vector3(0, -0.28, 0.07), m["dark"])  # tow pintle
 	K.box(hull, Vector3(2.0, 0.34, 0.05), Vector3(0, 0.84, 2.92), m["base"], Vector3(38, 0, 0))  # exhaust deflector
 	for s in [-1.0, 1.0]:
 		K.box(hull, Vector3(0.18, 0.5, 0.36), Vector3(s * 0.88, 0.62, 2.4), m["base"])  # idler bracket

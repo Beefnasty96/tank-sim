@@ -30,7 +30,7 @@
         },
         "hull_rear": {
           "thickness_mm": 38,
-          "angle_deg": 20
+          "angle_deg": 25
         },
         "hull_roof": {
           "thickness_mm": 19,
