@@ -74,7 +74,7 @@ func _ready() -> void:
 	legend.anchor_right = 1.0
 	legend.offset_top = -24
 	legend.offset_left = 12
-	legend.text = "[color=#5be673]crew ok[/color]  [color=#ff2a1a]hit[/color]  [color=#595959]out[/color]   [color=#ffd933]ammo[/color]   [color=#999aa6]engine[/color]   [color=#d98040]fuel[/color]   [color=#ffe666]shell[/color]   [color=#ff9933]spall[/color]"
+	legend.text = "[color=#5be673]crew[/color] · [color=#ffd933]ammo[/color] · [color=#d98040]fuel[/color] · [color=#999aa6]engine[/color] · [color=#ff8c1a]damaged[/color] · [color=#ff2a1a]destroyed[/color] · [color=#ff4d1a]shell[/color] · [color=#ffa640]spall[/color] · [color=#fff280]fragments[/color]"
 	add_child(legend)
 	visible = false
 
@@ -183,7 +183,28 @@ func _build_ghost(target, info: Dictionary) -> void:
 		var mi: MeshInstance3D = best.get_child(1)
 		mi.visible = true
 		mi.material_override = pm
-	_modules(g, target, info)
+	if info.has("modules"):
+		_modules_from_snapshot(info)
+	else:
+		_modules(g, target, info)
+
+## Draws the real internal parts exactly as the damage model had them at the hit.
+func _modules_from_snapshot(info: Dictionary) -> void:
+	var cols := {"crew": Color(0.35, 0.9, 0.45), "ammo": Color(1.0, 0.85, 0.2), "fuel": Color(0.85, 0.5, 0.25),
+		"engine": Color(0.6, 0.6, 0.65), "transmission": Color(0.5, 0.55, 0.7), "breech": Color(0.7, 0.7, 0.75)}
+	for m in info["modules"]:
+		var c: Color = cols.get(m["kind"], Color.WHITE)
+		if m["state"] == "destroyed":
+			c = Color(1.0, 0.12, 0.08) if m["hit"] else Color(0.3, 0.3, 0.3)
+		elif m["state"] == "damaged" and m["hit"]:
+			c = Color(1.0, 0.55, 0.1)
+		var xf: Transform3D = m["xf"]
+		if m["kind"] == "crew":
+			var sz: Vector3 = m["size"]
+			K.box(ghost, Vector3(sz.x * 0.85, sz.y * 0.75, sz.z * 0.8), xf.origin + Vector3(0, -sz.y * 0.1, 0), _solid(c), xf.basis.get_euler() * 180.0 / PI)
+			K.sphere(ghost, 0.11, 0.22, xf.origin + Vector3(0, sz.y * 0.4, 0), _solid(c))
+		else:
+			K.box(ghost, m["size"], xf.origin, _solid(c), xf.basis.get_euler() * 180.0 / PI)
 
 func _apply_xray(n: Node, xm: Material) -> void:
 	for c in n.get_children():
@@ -255,6 +276,14 @@ func _draw_shell(info: Dictionary) -> void:
 	var d: Vector3 = info["dir_local"]
 	_seg(p - d * 4.0, p, 0.035, Color(1.0, 0.9, 0.4))
 	K.sphere(ghost, 0.09, 0.18, p, _solid(Color(1, 1, 1)))
+	if info.has("rays_local"):
+		var rc := {"shell": Color(1.0, 0.3, 0.1), "spall": Color(1.0, 0.65, 0.25), "fragment": Color(1.0, 0.95, 0.5)}
+		var rw := {"shell": 0.04, "spall": 0.016, "fragment": 0.012}
+		for ray in info["rays_local"]:
+			_seg(ray[0], ray[1], rw[ray[2]], rc[ray[2]])
+		if info.get("burst_local") != null:
+			K.sphere(ghost, 0.16, 0.32, info["burst_local"], _solid(Color(1.0, 0.9, 0.3)))
+		return
 	match int(info["result"]):
 		Ballistics.Result.PENETRATION:
 			var end := p + d * 1.6

@@ -24,6 +24,20 @@ func _hit(kind: int) -> Dictionary:
 	info["result"] = [Ballistics.Result.PENETRATION, Ballistics.Result.RICOCHET, Ballistics.Result.NO_PENETRATION][kind]
 	if kind == 1:
 		info["bounce_local"] = Vector3(0.1, 0.6, -0.8).normalized()
+	if kind == 0:  # a real penetration through the damage model
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3
+		var gp: Vector3 = e.to_global(pts[0])
+		var gd: Vector3 = e.global_transform.basis * dirs[0]
+		var pr: Dictionary = e.penetrate(gp, gd, -gd, TankDB.ammo("br365k_aphe"), 40.0, 50.0, 30.0, rng)
+		info["damage"] = pr["note"]
+		var rays := []
+		for ray in pr["rays"]:
+			rays.append([e.to_local(ray[0]), e.to_local(ray[1]), ray[2]])
+		info["rays_local"] = rays
+		info["burst_local"] = e.to_local(pr["burst"]) if pr["burst"] != null else null
+		info["modules"] = pr["modules"]
+		info["ammo"] = "BR-365K APHE"
 	return info
 
 func _process(_d: float) -> bool:

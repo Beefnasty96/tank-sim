@@ -29,6 +29,12 @@ var aim_slow := false
 var health := 100.0
 var alive := true
 var immobilized := false
+const DamageModelScript := preload("res://scripts/damage_model.gd")
+var dm  # DamageModel: internal parts: crew, ammo, fuel, engine, transmission, breech
+var gun_broken := false
+var on_fire := false
+var fire_left := 0.0
+signal burning(tank: Tank, on: bool)
 
 # ---- crew
 const ROLES := ["commander", "gunner", "loader", "driver", "radio"]
@@ -67,6 +73,7 @@ func setup(id: String, team_: int) -> void:
 	collision_mask = 1 | TANK_BODY_LAYER
 	floor_snap_length = 0.5
 	_build()
+	dm = DamageModelScript.new(self)
 
 func current_ammo() -> Dictionary:
 	return TankDB.ammo(ammo_ids[ammo_index])
@@ -292,7 +299,9 @@ func _physics_process(delta: float) -> void:
 
 	if not manual_loading:
 		reload_left = maxf(reload_left - delta / loader_factor(), 0.0)
-	if want_fire and reload_left <= 0.0 and alive and (crew_ok("gunner") or crew_ok("commander")):
+	if on_fire and alive:
+		_burn(delta)
+	if want_fire and reload_left <= 0.0 and alive and not gun_broken and (crew_ok("gunner") or crew_ok("commander")):
 		_fire()
 
 ## Rotates turret/gun toward world-space yaw/pitch targets at the tank's real traverse speed.
@@ -359,33 +368,108 @@ func _muzzle_flash() -> void:
 	get_tree().create_timer(0.08).timeout.connect(flash.queue_free)
 
 ## Called by a shell that penetrated. Returns a short description of the damage.
-func take_penetration(zone: String, excess_mm: float, ammo: Dictionary, rng: RandomNumberGenerator) -> String:
+## A shell got through: trace its path, spall and burst through the real internal parts
+## (see DamageModel) and apply whatever they hit. Returns a summary and the x-ray data.
+func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary, excess_mm: float,
+		thickness_mm: float, obliquity_deg: float, rng: RandomNumberGenerator) -> Dictionary:
 	if not alive:
-		return "already knocked out"
-	var dmg := 30.0 + minf(maxf(excess_mm, 0.0), 60.0) * 0.4
-	if ammo.get("has_explosive", false):
-		dmg += 25.0
-	var note := ""
-	if zone.begins_with("turret") or zone.begins_with("hull_side") or zone == "hull_rear" or zone == "mantlet":
-		dmg *= 1.2
-		if rng.randf() < float(data.get("ammo_fire_chance", 0.1)):
-			dmg = 999.0
-			note = "ammo detonation"
-	if note == "" and zone == "hull_rear":
-		note = "engine hit, immobilized"
-		immobilized = true
-	health -= dmg
-	var hurt := _wound_crew(zone, ammo, rng)
-	if hurt.size() > 0:
-		note += (", " if note != "" else "") + "crew hit: " + ", ".join(hurt)
-	if crew_out_count() >= 3 and health > 0.0:
-		health = 0.0
-		note += " - crew bails out"
-	if health <= 0.0:
+		return {"note": "already knocked out", "rays": [], "modules": dm.snapshot([]), "burst": null}
+	var r: Dictionary = dm.penetrate(hit_pos, dir, normal, ammo, excess_mm, thickness_mm, obliquity_deg, rng)
+	var notes: Array = []
+	var killed: Array = []
+	var wounded: Array = []
+	var detonated := false
+	for ev in r["events"]:
+		var e := String(ev)
+		if e == "ammo_detonation":
+			detonated = true
+		elif e == "fire" and not on_fire:
+			on_fire = true
+			fire_left = rng.randf_range(8.0, 15.0)
+			notes.append("fire!")
+			burning.emit(self, true)
+		elif e == "engine_destroyed":
+			immobilized = true
+			notes.append("engine destroyed")
+		elif e == "transmission_destroyed":
+			immobilized = true
+			notes.append("transmission destroyed")
+		elif e == "breech_destroyed":
+			gun_broken = true
+			notes.append("gun breech destroyed")
+		elif e.begins_with("crew_killed:"):
+			killed.append(e.substr(12))
+		elif e.begins_with("crew_wounded:"):
+			wounded.append(e.substr(13))
+	wounded = wounded.filter(func(x): return not (x in killed))
+	for role in killed:
+		_kill_crew(role)
+	if killed.size() > 0:
+		notes.append("killed: " + ", ".join(killed.map(func(x): return ROLE_NAMES[x].to_lower())))
+	if wounded.size() > 0:
+		notes.append("wounded: " + ", ".join(wounded.map(func(x): return ROLE_NAMES[x].to_lower())))
+	health = _integrity()
+	if detonated:
+		for role in ROLES:
+			if crew[role]["ok"]:
+				_kill_crew(role)
+		notes.insert(0, "AMMO DETONATION")
 		health = 0.0
 		_knock_out()
-		return note if note != "" else "knocked out"
-	return note if note != "" else "crew/modules damaged (%d%% left)" % int(health)
+	elif crew_out_count() >= 3:
+		notes.append("crew bails out")
+		health = 0.0
+		_knock_out()
+	elif r["hits"].is_empty():
+		notes.append("went through without hitting anything vital")
+	return {"note": ", ".join(notes), "rays": r["rays"], "burst": r["burst"], "modules": dm.snapshot(r["hits"]),
+		"killed": killed, "wounded": wounded}
+
+func _kill_crew(role: String) -> void:
+	if not crew[role]["ok"]:
+		return
+	crew[role]["ok"] = false
+	casualties += 1
+	var m: Dictionary = dm.module(role)
+	if not m.is_empty():
+		m["state"] = "destroyed"
+	crew_hit.emit(self, role, crew[role]["name"])
+
+## Rough "how much of the tank still works" figure for the HUD.
+func _integrity() -> float:
+	var total := 0.0
+	var left := 0.0
+	for m in dm.modules:
+		total += float(m["max_hp"])
+		left += maxf(float(m["hp"]), 0.0) if m["state"] != "destroyed" else 0.0
+	return 100.0 * left / maxf(total, 1.0)
+
+## Fire: the crew fight it; if it burns too long they bail out.
+func _burn(delta: float) -> void:
+	var fighters := 0
+	for role in ROLES:
+		if crew_ok(role):
+			fighters += 1
+	if fighters >= 2 and randf() < 0.08 * delta * fighters:
+		on_fire = false
+		burning.emit(self, false)
+		return
+	fire_left -= delta
+	if fire_left <= 0.0:
+		on_fire = false
+		health = 0.0
+		_knock_out()
+
+## Short status for the HUD: what is broken.
+func status_text() -> String:
+	var bits: Array = []
+	if on_fire:
+		bits.append("FIRE")
+	if immobilized:
+		bits.append("immobilized")
+	if gun_broken:
+		bits.append("gun out")
+	return "OK" if bits.is_empty() else ", ".join(bits)
 
 func _knock_out() -> void:
 	alive = false

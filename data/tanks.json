@@ -87,6 +87,8 @@
           0.24
         ],
         "nose_frac": 0.44,
+        "wet_stowage": true,
+        "layout": {"transmission": "front", "ammo": ["floor"], "fuel": "rear"},
         "commander_eye": [0.35, 1.45, 0.3],
         "commander_eye_closed": [0.35, 1.07, 0.3],
         "cupola_radius": 0.37,
@@ -182,6 +184,7 @@
         "barrel_length": 3.4,
         "color": [0.3, 0.34, 0.24],
         "nose_frac": 0.45,
+        "layout": {"transmission": "rear", "ammo": ["floor", "turret_rear"], "fuel": "side"},
         "commander_eye": [-0.45, 1.48, 0.55],
         "commander_eye_closed": [-0.45, 0.94, 0.55],
         "cupola_radius": 0.36,
@@ -281,6 +284,7 @@
           0.36
         ],
         "nose_frac": 0.32,
+        "layout": {"transmission": "front", "ammo": ["sponson", "floor"], "fuel": "rear"},
         "commander_eye": [-0.36, 1.5, 0.6],
         "commander_eye_closed": [-0.36, 0.98, 0.6],
         "cupola_radius": 0.45,
@@ -299,6 +303,8 @@
       "caliber_mm": 75,
       "mass_kg": 6.63,
       "muzzle_velocity_ms": 618,
+      "filler_tnt_g": 64,
+      "fuse_delay_m": 1.2,
       "has_explosive": true,
       "penetration_0deg": {
         "100": 88,
@@ -329,6 +335,8 @@
       "caliber_mm": 85,
       "mass_kg": 9.2,
       "muzzle_velocity_ms": 792,
+      "filler_tnt_g": 64,
+      "fuse_delay_m": 1.2,
       "has_explosive": true,
       "penetration_0deg": {
         "100": 143,
@@ -359,6 +367,8 @@
       "caliber_mm": 75,
       "mass_kg": 7.2,
       "muzzle_velocity_ms": 935,
+      "filler_tnt_g": 29,
+      "fuse_delay_m": 1.2,
       "has_explosive": true,
       "penetration_0deg": {
         "100": 159,

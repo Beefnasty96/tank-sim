@@ -607,8 +607,8 @@ func _update_hud(delta: float) -> void:
 	var a: Dictionary = player.current_ammo()
 	var rl: float = player.reload_left
 	var status := "LOADED" if rl <= 0.0 else ("Loading" if player.manual_loading else "Loading %.1f s" % (rl * player.loader_factor()))
-	info_label.text = "%s   Hull %d%%   You: %s\nAmmo: %s (%d mm at 500 m)   %s\nSpeed %d km/h   Gun %+.1f°" % [
-		player.display_name, int(player.health), player.ROLE_NAMES.get(role, role), a["name"],
+	info_label.text = "%s   Tank: %s   You: %s\nAmmo: %s (%d mm at 500 m)   %s\nSpeed %d km/h   Gun %+.1f°" % [
+		player.display_name, player.status_text(), player.ROLE_NAMES.get(role, role), a["name"],
 		int(Ballistics.penetration_at(a, 500.0)), status, int(absf(player.speed) * 3.6), player.gun_pivot.rotation_degrees.x]
 	var cl := ""
 	for r in player.ROLES:

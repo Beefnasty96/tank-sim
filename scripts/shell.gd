@@ -98,12 +98,16 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 		info["result"] = Ballistics.Result.NO_PENETRATION  # a deflected shell has lost its punch
 	match info["result"]:
 		Ballistics.Result.PENETRATION:
-			info["damage"] = tank.take_penetration(zone, res["excess_mm"], ammo, rng)
-			var hurt := []
-			for r in tank.crew:
-				if crew_before[r] and not tank.crew[r]["ok"]:
-					hurt.append(r)
-			info["hurt_roles"] = hurt
+			var pr: Dictionary = tank.penetrate(hit.position, velocity.normalized(), hit.normal, ammo,
+				float(res["excess_mm"]), thick, float(res["obliquity_deg"]), rng)
+			info["damage"] = pr["note"]
+			info["hurt_roles"] = pr.get("killed", []) + pr.get("wounded", [])
+			var rays := []
+			for ray in pr["rays"]:
+				rays.append([tank.to_local(ray[0]), tank.to_local(ray[1]), ray[2]])
+			info["rays_local"] = rays
+			info["burst_local"] = tank.to_local(pr["burst"]) if pr["burst"] != null else null
+			info["modules"] = pr["modules"]
 			_impact_fx(hit.position, Color(1.0, 0.4, 0.1))
 			_report(info)
 			queue_free()
