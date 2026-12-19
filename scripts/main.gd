@@ -23,6 +23,10 @@ var free_look_pitch := -0.15
 const OWN_TANK_LAYER := 1 << 19  # render layer for the player's own tank (hidden in the gun sight)
 var loader_look := 0.0  # loader periscope turned off the turret axis (radians)
 var driver_look := 0.0  # driver periscope turned off the hull axis (radians)
+var inside_look := false  # looking round inside the tank instead of through your optic
+var inside_yaw := 0.0
+var inside_pitch := -0.2
+var sun: DirectionalLight3D
 var vision_port: Control
 var hit_cam: Control
 var callout_timer := 0.0
@@ -128,6 +132,7 @@ func _setup_inputs() -> void:
 	_add_action("view_zoom_out", [_key(KEY_MINUS), _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)])
 	_add_action("scroll_up", [_key(KEY_PAGEUP), _btn(JOY_BUTTON_LEFT_SHOULDER)])
 	_add_action("scroll_down", [_key(KEY_PAGEDOWN), _btn(JOY_BUTTON_RIGHT_SHOULDER)])
+	_add_action("look_inside", [_key(KEY_TAB), _btn(JOY_BUTTON_BACK), _btn(JOY_BUTTON_LEFT_STICK)])
 
 # ---------------------------------------------------------------- world
 
@@ -151,7 +156,8 @@ func _build_environment() -> void:
 	e.tonemap_exposure = 0.85
 	env.environment = e
 	add_child(env)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
+	sun.light_cull_mask = 0xFFFFF & ~TankScript.INTERIOR_LAYER  # the interior has its own dome lights
 	sun.rotation_degrees = Vector3(-50, -35, 0)
 	sun.light_energy = 0.95
 	sun.shadow_enabled = true
@@ -242,6 +248,11 @@ func _start_battle() -> void:
 	enemy.global_position = Vector3(randf_range(-300, 300), 0.2, -600)
 	enemy.rotation.y = PI
 	_mark_own_tank(player)
+	if not autoplay:
+		player.build_interior()
+		player.build_crew(true)
+		enemy.build_crew(false)  # only the commander shows, head out of his hatch
+	inside_look = false
 	player.knocked_out.connect(_on_knocked_out)
 	enemy.knocked_out.connect(_on_knocked_out)
 	player.crew_hit.connect(_on_player_crew_hit)
@@ -277,7 +288,7 @@ func _assign_role(r: String, first: bool) -> void:
 		var who: String = player.crew[r]["name"]
 		var msg := "You are %s, the %s." % [who, player.ROLE_NAMES[r].to_lower()]
 		_radio(msg if first else "You take over as %s, the %s." % [who, player.ROLE_NAMES[r].to_lower()])
-		help_label.text = _role_help(r)
+		help_label.text = _role_help(r) + "\nSelect (or L3): look round inside the tank, again to go back."
 
 func _role_help(r: String) -> String:
 	match r:
@@ -360,7 +371,23 @@ func _physics_process(delta: float) -> void:
 		return
 	if state != State.BATTLE or not player.alive:
 		return
-	aim_mode = Input.is_action_pressed("zoom")
+	aim_mode = Input.is_action_pressed("zoom") and not inside_look
+	if inside_look:
+		# Looking round inside: the right stick turns your head, not your optic or the gun.
+		var lk := Vector2(Input.get_axis("turret_left", "turret_right"), Input.get_axis("gun_down", "gun_up"))
+		inside_yaw = clampf(inside_yaw - lk.x * 1.8 * delta, -2.8, 2.8)
+		inside_pitch = clampf(inside_pitch + lk.y * 1.2 * delta, -1.1, 0.9)
+		if role == "gunner":
+			player.turret_input = 0.0
+			player.gun_input = 0.0
+			player.want_fire = false
+		elif role == "driver":
+			player.throttle = Input.get_axis("drive_back", "drive_fwd")
+			player.steer = Input.get_axis("turn_left", "turn_right")
+			driver_look = 0.0
+		_crew_callouts(delta)
+		_loader_game(delta)
+		return
 	match role:
 		"driver":
 			player.throttle = Input.get_axis("drive_back", "drive_fwd")
@@ -485,6 +512,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.cycle_ammo()
 		load_choice = player.ammo_index
 		_log("Loader, load %s!" % player.current_ammo()["name"])
+	if event.is_action_pressed("look_inside") and role != "ai":
+		inside_look = not inside_look
+		# Start facing the way the crewman sits: the loader faces the breech.
+		inside_yaw = signf(player.crew_head_local("loader")[1].x) * 0.9 if role == "loader" else 0.0
+		inside_pitch = -0.2
+		return
 	if role == "commander" and event.is_action_pressed("btn_x"):
 		player.hatch_open = not player.hatch_open
 		_radio("You open the hatch and look out." if player.hatch_open else "You close the hatch and use the vision blocks.")
@@ -499,7 +532,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.is_action_pressed(a):
 				player_ai.give_order(orders[a])
 				_radio("You: " + words[orders[a]])
-		if event.is_action_pressed("fire"):
+		if event.is_action_pressed("fire") and not inside_look:
 			var dir := -camera.global_transform.basis.z
 			player_ai.designate(dir)
 			var off := rad_to_deg(Vector3(dir.x, 0, dir.z).normalized().angle_to(
@@ -560,7 +593,20 @@ func _update_camera() -> void:
 	var hull_fwd: Vector3 = -hb.z
 	var up_v: Vector3 = hb.y.normalized()
 	camera.near = 0.03
-	camera.cull_mask = 0xFFFFF
+	player.hidden_role = role
+	if inside_look:
+		# Inside the tank from your seat: walls, gun breech, ammunition and the rest of the crew.
+		var frame: Basis = hb if role in ["driver", "radio"] else player.turret.global_transform.basis
+		var ieye: Vector3 = player.inside_eye(role)
+		var il := Vector3(-sin(inside_yaw), 0, -cos(inside_yaw))
+		il = il.rotated(il.cross(Vector3.UP).normalized(), inside_pitch)
+		camera.cull_mask = 0xFFFFF
+		player.set_exterior_mode("shadow")
+		camera.fov = lerpf(camera.fov, 75.0, 0.3)
+		camera.global_position = ieye
+		camera.look_at(ieye + frame * il, frame.y)
+		return
+	camera.cull_mask = 0xFFFFF & ~TankScript.INTERIOR_LAYER
 	var eye: Vector3 = player.station_eye(role)
 	var look := hull_fwd
 	var target_fov := 60.0
@@ -581,7 +627,7 @@ func _update_camera() -> void:
 			# Through the gun sight: low power normally, L2 for high power. Own gun is not in view.
 			look = player.barrel_dir()
 			target_fov = 9.0 if aim_mode else 22.0
-			camera.cull_mask = 0xFFFFF & ~OWN_TANK_LAYER
+			camera.cull_mask = 0xFFFFF & ~OWN_TANK_LAYER & ~TankScript.INTERIOR_LAYER
 		"loader":
 			# Loader's periscope, turned with the right stick.
 			var tf: Vector3 = -player.turret.global_transform.basis.z
@@ -597,8 +643,7 @@ func _update_camera() -> void:
 			look = look.rotated(look.cross(up_v).normalized(), -0.05)
 			target_fov = 55.0
 	# Inside the turret the gunner can't see his own gun; everyone else sees their tank.
-	for v in player.visuals:
-		v.visible = role != "gunner"
+	player.set_exterior_mode("hidden" if role == "gunner" else "normal")
 	camera.fov = lerpf(camera.fov, target_fov, 0.3)
 	camera.global_position = eye
 	camera.look_at(eye + look, up_v if role != "gunner" else Vector3.UP)
@@ -617,10 +662,12 @@ func _update_hud(delta: float) -> void:
 		var you := " ◀ YOU" if r == role else ""
 		cl += "%s %s: %s%s\n" % [mark, player.ROLE_NAMES[r], c["name"], you]
 	crew_label.text = cl
-	crosshair.visible = role == "commander"
+	crosshair.visible = role == "commander" and not inside_look
 	vision_port.visible = state == State.BATTLE
 	vision_port.mode = role if role in ["driver", "gunner", "loader"] else (
 		("binoculars" if aim_mode else "commander") if player.hatch_open else "cupola")
+	if inside_look:
+		vision_port.mode = "inside"
 	vision_port.speed_kmh = float(player.speed) * 3.6
 	vision_port.throttle = float(player.throttle)
 	var f: Vector3 = -player.global_transform.basis.z

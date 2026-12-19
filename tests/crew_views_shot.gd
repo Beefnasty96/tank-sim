@@ -1,11 +1,12 @@
 ## Plays a few seconds in each crew role and saves what the player sees to
-## /tmp/renders/view_<role>.png (needs xvfb). Commander also gets a binoculars shot.
+## /tmp/renders/view_<role>.png (needs xvfb). Commander also gets a binoculars shot, and
+## a few stations are also shot looking round inside the tank.
 extends SceneTree
 
 var main
 var frames := 0
 var i := 0
-var shots := [["driver", false, ""], ["gunner", false, ""], ["gunner", true, ""], ["loader", false, ""], ["commander", false, ""], ["commander", false, "open"], ["commander", true, "open"]]
+var shots := [["driver", false, ""], ["gunner", false, ""], ["gunner", true, ""], ["loader", false, ""], ["commander", false, ""], ["commander", false, "open"], ["commander", true, "open"], ["loader", false, "inside"], ["commander", false, "inside"], ["driver", false, "inside"], ["gunner", false, "inside"]]
 var tank_id := "panther_g"
 
 func _initialize() -> void:
@@ -31,6 +32,10 @@ func _process(_d: float) -> bool:
 		main.player.turret.rotation.y = 0.0
 		if shots[i][2] == "open":
 			main.player.hatch_open = true
+		if shots[i][2] == "inside":
+			main.inside_look = true
+			main.inside_yaw = {"loader": 0.6, "commander": 0.5, "driver": 2.5, "gunner": 2.6}[role]
+			main.inside_pitch = -0.35
 		if shots[i][1]:
 			Input.action_press("zoom")
 	elif frames == 150:

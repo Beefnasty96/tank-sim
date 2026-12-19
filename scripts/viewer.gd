@@ -1,6 +1,6 @@
 ## Tank viewer: spin and zoom each tank, switch on an armor view and read about it.
 ## Controls: right stick orbit, left stick up/down or L2/R2 zoom, D-pad left/right tank,
-## D-pad up/down info page, A armor view, X turn turret, B back to menu.
+## D-pad up/down info page, A armor view, Y inside view (cutaway with crew), X turn turret, B back to menu.
 extends Node3D
 
 const TankScript := preload("res://scripts/tank.gd")
@@ -20,6 +20,7 @@ var yaw := 0.7
 var pitch := 0.35
 var dist := 14.0
 var armor_view := false
+var cutaway := false
 var turret_spin := false
 var tank: Node3D
 var stand: MeshInstance3D
@@ -80,7 +81,7 @@ func _build_ui(parent: Control) -> void:
 	hint.add_theme_font_size_override("font_size", 15)
 	hint.add_theme_color_override("font_outline_color", Color.BLACK)
 	hint.add_theme_constant_override("outline_size", 6)
-	hint.text = "Right stick: rotate   Left stick / L2 R2: zoom   D-pad ◀▶ tank   ▲▼ page   A: armor view   X: turn turret   L1/R1: scroll   B: back"
+	hint.text = "Right stick: rotate   Left stick / L2 R2: zoom   D-pad ◀▶ tank   ▲▼ page   A: armor view   Y: inside view   X: turn turret   L1/R1: scroll   B: back"
 	parent.add_child(hint)
 	legend = Label.new()
 	legend.position = Vector2(20, 60)
@@ -90,6 +91,8 @@ func _build_ui(parent: Control) -> void:
 	parent.add_child(legend)
 
 func close() -> void:
+	if get_parent() and get_parent().get("sun"):
+		get_parent().sun.light_cull_mask = 0xFFFFF & ~TankScript.INTERIOR_LAYER
 	for n in [panel, title, hint, legend]:
 		n.queue_free()
 	queue_free()
@@ -102,6 +105,8 @@ func _show_tank() -> void:
 	add_child(tank)
 	tank.set_physics_process(false)
 	tank.position = Vector3.ZERO
+	tank.build_interior()
+	tank.build_crew(true)
 	_apply_armor_view()
 	title.text = TankDB.tank(tank_ids[index])["name"]
 	_render_page()
@@ -117,6 +122,14 @@ func handle_input(event: InputEvent) -> bool:
 		_render_page()
 	elif event.is_action_pressed("btn_a"):
 		armor_view = not armor_view
+		cutaway = false
+		_apply_armor_view()
+	elif event.is_action_pressed("switch_ammo"):
+		cutaway = not cutaway
+		armor_view = false
+		if cutaway:
+			pitch = maxf(pitch, 0.75)
+			dist = minf(dist, 11.0)
 		_apply_armor_view()
 	elif event.is_action_pressed("btn_x"):
 		turret_spin = not turret_spin
@@ -165,6 +178,12 @@ static func armor_color(eff_mm: float) -> Color:
 
 func _apply_armor_view() -> void:
 	tank.set_armor_view(armor_view)
+	tank.set_interior_visible(cutaway)
+	if cutaway:
+		tank.set_cutaway(true)
+	# The sun normally leaves the interior to its dome lights; with the roof off let it in.
+	if get_parent() and get_parent().get("sun"):
+		get_parent().sun.light_cull_mask = 0xFFFFF if cutaway else 0xFFFFF & ~TankScript.INTERIOR_LAYER
 	for p in tank.plates:
 		var mesh: MeshInstance3D = p.get_child(1)
 		if not p.has_meta("orig_mat"):
@@ -177,6 +196,8 @@ func _apply_armor_view() -> void:
 		else:
 			mesh.material_override = p.get_meta("orig_mat")
 	legend.text = "ARMOR VIEW (line-of-sight thickness, level shot)\nred < 40 mm   yellow 80 mm   green 135 mm   blue 160+ mm" if armor_view else ""
+	if cutaway:
+		legend.text = "INSIDE VIEW: roof and outer armour taken off\nWalls, gun breech and recoil guard, ammunition, seats, driver controls, radio and crew"
 
 # ---------------------------------------------------------------- info pages
 

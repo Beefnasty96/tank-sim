@@ -14,6 +14,18 @@ Pick your tank, your crew role and the enemy on the menu (D-pad, A to confirm), 
 
 The battle is first person only: you see what your crewman would see from his real seat, and nothing else. The enemy crew is limited the same way. Each of its crewmen can only spot you from his own station (commander head out, gunner through his narrow sight, driver and radio operator through their ports, loader through his periscope). Moving, firing and closing the range make you easier to spot. Once they lose sight of you they work from where they last saw you.
 
+### Inside the tank
+
+Each tank has a modelled interior and crew. Press Select (or click the left stick, Tab on a keyboard) in battle to look round inside from your own seat with the right stick; press it again to go back to your sight, port or periscope. The battle carries on: the driver can still drive and the loader can still load while looking round.
+
+- Walls follow each hull's real shape (sponsons over the tracks, sloped glacis and side plates) with the turret ring cut into the roof, painted ivory and lit by dome lamps.
+- The gun breech and recoil guard, which slides back every time the gun fires, the gunner's telescope and handwheels, the coaxial machine gun.
+- Ammunition where the damage model has it: Sherman wet stowage bins under the turret basket, T-34-85 floor boxes and turret bustle rack, Panther sponson racks.
+- Seats, the driver's steering levers, gear lever and instruments (and the T-34's compressed air bottles), the bow machine gun, radios (Sherman turret bustle, T-34-85 turret, Panther hull), the front transmission and drive shaft in the Sherman and Panther, the T-34's side fuel tanks.
+- Five crewmen in their nation's kit: US M1938 tanker helmets and olive drab jackets, Soviet padded helmets and dark overalls, German black Panzer uniforms with M43 caps and headsets. The commander stands in his hatch when it is open and sits under the cupola when it is shut, the loader turns to the rack and rams each round, killed crewmen slump in their seats and the crew is gone when they bail out. Enemy commanders can be seen head out through binoculars.
+
+In the tank viewer, Y shows the inside view: the outer armour and roofs come off so you can see the interior and crew from outside. The x-ray hit camera draws the crew as figures too.
+
 After every hit, yours or the enemy's, an x-ray hit camera plays in the top right for a few seconds. It shows a see-through copy of the tank that was hit, with its crew, ammunition, engine, fuel and gun breech, the plate that was struck, and the shell's path: stopped, glancing off, or punching through with a spray of spall. Wounded crew and damaged parts turn red.
 
 | Role | What you do |
@@ -25,7 +37,7 @@ After every hit, yours or the enemy's, an x-ray hit camera plays in the top righ
 
 ### Tank viewer
 
-Choose TANK VIEWER on the menu to look over each tank in 3D and read about it: overview, history and production, crew positions, armor plate by plate, gun and ammunition, mobility, combat record and matchups against the other tanks. Right stick rotates, left stick or L2/R2 zooms, D-pad left/right changes tank, up/down changes page, A colours the model by armor thickness, X turns the turret, L1/R1 scroll, B goes back. Tank history lives in `data/tank_info.json`.
+Choose TANK VIEWER on the menu to look over each tank in 3D and read about it: overview, history and production, crew positions, armor plate by plate, gun and ammunition, mobility, combat record and matchups against the other tanks. Right stick rotates, left stick or L2/R2 zooms, D-pad left/right changes tank, up/down changes page, A colours the model by armor thickness, Y shows the inside view, X turns the turret, L1/R1 scroll, B goes back. Tank history lives in `data/tank_info.json`.
 
 Damage works like War Thunder: there are no hit points. Each tank has its real internal parts where they sit in that tank: five crewmen, ammunition racks (Sherman wet stowage on the floor, T-34-85 floor boxes and turret bustle rack, Panther sponson and floor racks), fuel tanks (T-34-85 along the sides, others at the back), engine, transmission (front in the Sherman and Panther, rear in the T-34) and the gun breech. After a penetration the game traces the shell's path inside (turned toward the plate by normalization), a cone of armour spall off the back of the plate, and for APHE/APCBC-HE rounds a fused burst about 1.2 m later with fragments and blast. Only what those actually hit is damaged: crew are wounded or killed, ammo can detonate (instant knock-out), fuel can catch fire (the crew fight it or bail out), a destroyed engine or transmission immobilises the tank and a destroyed breech silences the gun. Solid AP and APCR have no burst, so they must hit something vital directly. The crew bails out after three losses.
 
@@ -51,6 +63,8 @@ The yellow ◎ marker shows where your shell will land at the current gun angle,
 - `scripts/ai_driver.gd`: AI that closes in, angles its hull, halts and fires
 - `scripts/main.gd`: menu, battlefield, controls, camera, HUD
 - `scripts/viewer.gd`: tank viewer
+- `scripts/tank_interior.gd`: tank interiors (walls, gun, ammunition, stations, dome lights)
+- `scripts/crew_models.gd`: crew figures, uniforms and poses
 - `docs/STEP1_DATA_AND_BALLISTICS.md`: how hits are decided, plus sources
 
 Tests: `godot --headless --path . -s tests/test_ballistics.gd`

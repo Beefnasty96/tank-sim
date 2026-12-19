@@ -184,12 +184,12 @@ func _build_ghost(target, info: Dictionary) -> void:
 		mi.visible = true
 		mi.material_override = pm
 	if info.has("modules"):
-		_modules_from_snapshot(info)
+		_modules_from_snapshot(info, g)
 	else:
 		_modules(g, target, info)
 
 ## Draws the real internal parts exactly as the damage model had them at the hit.
-func _modules_from_snapshot(info: Dictionary) -> void:
+func _modules_from_snapshot(info: Dictionary, g) -> void:
 	var cols := {"crew": Color(0.35, 0.9, 0.45), "ammo": Color(1.0, 0.85, 0.2), "fuel": Color(0.85, 0.5, 0.25),
 		"engine": Color(0.6, 0.6, 0.65), "transmission": Color(0.5, 0.55, 0.7), "breech": Color(0.7, 0.7, 0.75)}
 	for m in info["modules"]:
@@ -200,11 +200,18 @@ func _modules_from_snapshot(info: Dictionary) -> void:
 			c = Color(1.0, 0.55, 0.1)
 		var xf: Transform3D = m["xf"]
 		if m["kind"] == "crew":
-			var sz: Vector3 = m["size"]
-			K.box(ghost, Vector3(sz.x * 0.85, sz.y * 0.75, sz.z * 0.8), xf.origin + Vector3(0, -sz.y * 0.1, 0), _solid(c), xf.basis.get_euler() * 180.0 / PI)
-			K.sphere(ghost, 0.11, 0.22, xf.origin + Vector3(0, sz.y * 0.4, 0), _solid(c))
+			_crewman(g, String(m["id"]), c)
 		else:
 			K.box(ghost, m["size"], xf.origin, _solid(c), xf.basis.get_euler() * 180.0 / PI)
+
+## A crewman figure in his seat, in one flat x-ray colour.
+func _crewman(g, role: String, c: Color) -> void:
+	var k := "commander_open" if role == "commander" and g.hatch_open else role
+	var fig: Node3D = g.make_crew_figure(k, _solid(c))
+	var parent: Node3D = g.crew_head_local(role, g.hatch_open)[0]
+	var world: Transform3D = parent.global_transform * fig.transform
+	fig.transform = ghost.global_transform.affine_inverse() * world
+	ghost.add_child(fig)
 
 func _apply_xray(n: Node, xm: Material) -> void:
 	for c in n.get_children():
@@ -221,18 +228,12 @@ func _modules(g, target, info: Dictionary) -> void:
 	var hit_c := Color(1.0, 0.15, 0.1)
 	var gone_c := Color(0.35, 0.35, 0.35)
 	for r in ["commander", "gunner", "loader", "driver", "radio"]:
-		var eye: Vector3 = g.to_local(g.station_eye(r))
 		var col := ok_c
 		if r in hurt:
 			col = hit_c
 		elif not before.get(r, true):
 			col = gone_c
-		# Seated crewman: head at the eye point, body below.
-		var body_pos := eye + Vector3(0, -0.55, 0.12)
-		if r == "commander":
-			body_pos = eye + Vector3(0, -0.75 if g.hatch_open else -0.4, 0.1)
-		K.box(ghost, Vector3(0.36, 0.7, 0.32), body_pos, _solid(col))
-		K.sphere(ghost, 0.11, 0.22, body_pos + Vector3(0, 0.47, 0), _solid(col))
+		_crewman(g, r, col)
 	var dmg := String(info.get("damage", ""))
 	var floor_y := float(md["clearance"]) + 0.22
 	var hl := float(md["hull_length"])

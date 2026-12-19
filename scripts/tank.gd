@@ -347,6 +347,196 @@ func station_eye(role: String) -> Vector3:
 			e = model.get("driver_eye", [-0.5, 1.8, -1.8])
 			return to_global(Vector3(e[0], e[1], e[2]))
 
+# ---------------------------------------------------------------- interior and crew figures
+
+const TankInterior := preload("res://scripts/tank_interior.gd")
+const CrewModels := preload("res://scripts/crew_models.gd")
+const INTERIOR_LAYER := TankInterior.LAYER
+var interior := {}      # from TankInterior.build: recoil node, cutaway nodes, all nodes
+var crew_figs := {}     # role -> Node3D (commander: "commander" closed, "commander_open" head out)
+var hidden_role := ""   # the player's own crewman is not drawn (the camera is his eyes)
+var _bailed := false
+
+## Where a crewman's head is: [parent node, position in that node's space]. Driver and radio
+## operator sit in the hull; commander, gunner and loader ride the turret.
+func crew_head_local(role: String, open := hatch_open) -> Array:
+	var e: Array
+	match role:
+		"commander":
+			if open:
+				e = model.get("commander_eye", [0.0, 1.4, 0.4])
+				return [turret, Vector3(e[0], float(e[1]) - 0.02, float(e[2]) + 0.09)]
+			e = model.get("commander_eye_closed", model.get("commander_eye", [0.0, 1.0, 0.4]))
+			return [turret, Vector3(e[0], minf(float(e[1]) - 0.02, TankInterior.commander_head_max(self)), float(e[2]) + 0.09)]
+		"loader":
+			e = model.get("loader_eye", [0.4, 1.0, -0.3])
+			var stand := TankInterior.turret_floor_local(self) + 1.6
+			return [turret, Vector3(e[0], minf(stand, TankInterior.loader_head_max(self)), float(e[2]) + 0.1)]
+		"gunner":
+			e = model.get("gunner_eye", [-0.25, 0.1, -0.4])
+			var gp := gun_pivot.position
+			return [turret, Vector3(signf(float(e[0])) * 0.42, gp.y + float(e[1]) - 0.05, gp.z + 0.55)]
+		_:
+			# Driver and radio operator: head just under the hull roof, behind the vision port.
+			e = model.get("driver_eye", [-0.5, 1.8, -1.8])
+			var hy := minf(float(e[1]) - 0.1, TankInterior.roof_y(self) - 0.2)
+			var x := -float(e[0]) if role == "radio" else float(e[0])
+			# Keep his face behind the inside of the glacis (the vision port is in the plate).
+			var hz := maxf(float(e[2]) + 0.2, TankInterior.glacis_inner_z(self, hy + 0.1) + 0.22)
+			return [self, Vector3(x, hy, hz)]
+
+## Where the eyes are when this crewman looks round inside the tank (world space). The
+## commander ducks down out of the cupola to see into the turret.
+func inside_eye(role: String) -> Vector3:
+	var h: Array = crew_head_local(role, false if role == "commander" else hatch_open)
+	var p: Vector3 = h[1]
+	if role == "commander":
+		p.y = minf(p.y, TankInterior.turret_roof_local(self) - 0.14)
+	var n: Node3D = h[0]
+	return n.to_global(p + Vector3(0, 0.02, -0.08))
+
+## Interior for the player's tank (and the viewer). Lit by its own dome lights.
+func build_interior() -> void:
+	if not interior.is_empty() or not TankModels.has_model(tank_id):
+		return
+	interior = TankInterior.build(self)
+
+const CREW_POSE := {"driver": [true, "levers"], "radio": [true, "rest"], "gunner": [true, "wheels"],
+	"commander": [true, "periscope"], "commander_open": [false, "rim"], "loader": [false, "shell"]}
+
+## Crew figures. all_roles = false builds only the commander (all an enemy shows from outside).
+func build_crew(all_roles := true) -> void:
+	for f in crew_figs.values():
+		f.queue_free()
+	crew_figs.clear()
+	var keys := ["commander", "commander_open"] if not all_roles else CREW_POSE.keys()
+	for k in keys:
+		var role: String = "commander" if k == "commander_open" else k
+		var fig := make_crew_figure(k)
+		var parent: Node3D = crew_head_local(role, k == "commander_open")[0]
+		if role == "loader":
+			fig.set_meta("base_yaw", fig.rotation.y)
+			var shell := CrewModels.round_mesh(fig.get_node("Body").get_child(0), float(data["gun"]["caliber_mm"]) / 1000.0,
+				float(TankInterior.cfg(tank_id)["round_len"]), Vector3(0, -0.43, -0.05))
+			shell.name = "Shell"
+			shell.visible = false
+		parent.add_child(fig)
+		_layers(fig, 1 | INTERIOR_LAYER)
+		crew_figs[k] = fig
+	_update_crew()
+
+## One crewman posed for his seat (k = role, or "commander_open" for head out), positioned in
+## his parent's space (hull or turret) but not yet added. solid = one flat material (x-ray).
+func make_crew_figure(k: String, solid: Material = null) -> Node3D:
+	var role: String = "commander" if k == "commander_open" else k
+	var h: Array = crew_head_local(role, k == "commander_open")
+	var parent: Node3D = h[0]
+	var pos: Vector3 = h[1]
+	var fl: float = TankInterior.floor_y(self) if parent == self else TankInterior.turret_floor_local(self)
+	var pose: Array = CREW_POSE[k]
+	var fig := CrewModels.build(data.get("nation", "USA"), pose[0], pose[1], pos.y - fl, solid,
+		-0.42 if parent == self else -0.3)
+	fig.name = "Crew_" + k
+	fig.position = pos
+	if role == "loader":
+		fig.rotation.y = signf(pos.x) * 0.9  # turned toward the breech
+	return fig
+
+func _layers(n: Node, mask: int) -> void:
+	if n is VisualInstance3D:
+		n.layers = mask
+	for ch in n.get_children():
+		_layers(ch, mask)
+
+## Viewer cutaway: hide the outside and the roofs so the interior and crew show.
+func set_cutaway(on: bool) -> void:
+	for v in visuals:
+		v.visible = not on
+	for p in plates:
+		p.get_child(1).visible = false
+	for n in interior.get("nodes", []):
+		n.visible = true
+	for n in interior.get("cut", []):
+		n.visible = not on
+
+## Outside model: "normal", "shadow" (still casts its shadow but is not drawn: used while
+## looking round inside, so outside parts that reach into the turret don't show) or "hidden".
+func set_exterior_mode(mode: String) -> void:
+	for v in visuals:
+		v.visible = mode != "hidden"
+		for mi in v.get_children():
+			if mi is GeometryInstance3D:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if mode == "shadow" \
+					else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+func set_interior_visible(on: bool) -> void:
+	for n in interior.get("nodes", []):
+		n.visible = on
+
+func _process(_delta: float) -> void:
+	if not crew_figs.is_empty() or not interior.is_empty():
+		_update_crew()
+
+## Crew poses each frame: hatch open or shut, slumped if killed, gone if they bailed out or
+## moved seats, loader fetching and ramming rounds, breech recoil after each shot.
+func _update_crew() -> void:
+	var now := Time.get_ticks_msec() * 0.001
+	var rec: Node3D = interior.get("recoil")
+	if rec:
+		var dt := now - last_fire_time
+		var back := 0.0
+		if dt < 0.05:
+			back = dt / 0.05
+		elif dt < 0.8:
+			back = 1.0 - (dt - 0.05) / 0.75
+		rec.position.z = float(TankInterior.cfg(tank_id)["recoil_m"]) * clampf(back, 0.0, 1.0)
+	if not alive:
+		_bailed = true
+	for k in crew_figs:
+		var fig: Node3D = crew_figs[k]
+		var role: String = "commander" if k == "commander_open" else k
+		var c: Dictionary = crew.get(role, {"ok": true})
+		var show := true
+		if role == "commander":
+			show = hatch_open == (k == "commander_open")
+		if c.get("moved", false) or role == hidden_role:
+			show = false
+		if _bailed and c["ok"]:
+			show = false  # the crew got out
+		fig.visible = show
+		var body: Node3D = fig.get_node("Body")
+		body.rotation.x = 0.0 if c["ok"] else -0.55
+		if not c["ok"] and k == "commander_open":
+			fig.position.y = crew_head_local("commander", true)[1].y - 0.3
+		if role == "loader" and fig.has_meta("base_yaw"):
+			_animate_loader(fig, c["ok"])
+
+func _animate_loader(fig: Node3D, ok: bool) -> void:
+	var base: float = fig.get_meta("base_yaw")
+	var shell: Node3D = fig.get_node("Body").get_child(0).get_node_or_null("Shell")
+	var p := 1.0
+	if ok and reload_left > 0.0 and not manual_loading:
+		p = 1.0 - clampf(reload_left / reload_time(), 0.0, 1.0)
+	elif ok and manual_loading and reload_left > 0.0:
+		p = 0.5
+	var yaw := 0.0
+	var lean := 0.0
+	if p < 0.35:  # turn to the rack and bend for a round
+		var k := p / 0.35
+		yaw = -signf(base) * 1.6 * sin(k * PI * 0.5)
+		lean = -0.5 * sin(k * PI)
+	elif p < 0.75:  # turn back with the round
+		var k := (p - 0.35) / 0.4
+		yaw = -signf(base) * 1.6 * (1.0 - k)
+	elif p < 0.95:  # ram it home
+		var k := (p - 0.75) / 0.2
+		lean = -0.3 * sin(k * PI)
+	fig.rotation.y = base + yaw
+	if ok:
+		fig.get_node("Body").rotation.x = lean
+	if shell:
+		shell.visible = ok and p > 0.3 and p < 0.9
+
 var last_fire_time := -100.0
 var hatch_open := true  # commander head out (AI commanders ride unbuttoned)
 
