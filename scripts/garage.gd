@@ -6,7 +6,7 @@
 extends Node3D
 
 const TankScript := preload("res://scripts/tank.gd")
-const TABS := ["Hull", "Turret", "Gun", "Drive", "Crew", "Looks"]
+const TABS := ["Armor", "Angles", "Hull", "Turret", "Gun", "Engine", "Drive", "Crew", "Outside"]
 const VIEWS := ["outside", "armor", "inside"]
 const LIST_ROWS := 13
 const GOOD := "#8fe08a"
@@ -125,6 +125,7 @@ func _panel(a0: float, a1: float, x0: float, x1: float) -> RichTextLabel:
 	p.offset_top = 50
 	p.offset_bottom = -38
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_constant_override("table_v_separation", 0)
 	p.add_theme_font_size_override("normal_font_size", 17)
 	p.add_theme_font_size_override("bold_font_size", 17)
 	var bg := StyleBoxFlat.new()
@@ -289,7 +290,7 @@ func _open_parts() -> void:
 	for id in TankBuilder.ids(slot):
 		var p := TankBuilder.part(slot, id)
 		var why := TankBuilder.why_not(design, slot, id)
-		var it := {"text": p["name"], "info": TankBuilder.describe(slot, id), "note": p["note"], "why": why, "value": id,
+		var it := {"text": p["name"], "info": TankBuilder.describe(slot, id, design), "note": p["note"], "why": why, "value": id,
 			"from": "" if int(p["year"]) == 0 else "%s %d" % [p["nation"], p["year"]]}
 		(fits if why == "" else rest).append(it)
 	var at := 0
@@ -550,8 +551,9 @@ func _slots_text() -> String:
 	var s := ""
 	for i in TABS.size():
 		s += ("[b][color=#ffffff][bgcolor=#4d5c35] %s [/bgcolor][/color][/b]" if i == tab else "[color=" + DIM + "] %s [/color]") % TABS[i]
-	s += "\n\n"
+	s = "[font_size=13]%s[/font_size]\n[font_size=8]\n[/font_size]" % s
 	var rows := _tab_slots()
+	var tight := rows.size() > 8  # long tabs in smaller letters so every row fits
 	for i in rows.size():
 		var sl: Dictionary = rows[i]
 		var on := i == row
@@ -563,7 +565,13 @@ func _slots_text() -> String:
 			more = "%d to %d mm" % [r[0], r[2]]
 		else:
 			val = TankBuilder.picked(design, sl["id"])["name"]
-			more = TankBuilder.describe(sl["id"], design[sl["id"]])
+			more = TankBuilder.describe(sl["id"], design[sl["id"]], design)
+		if tight:
+			s += "[font_size=14][color=%s]%s[/color]\n" % [HEAD, sl["name"]]
+			s += ("[b][color=#ffe08a]  ◀ %s ▶[/color][/b][/font_size]\n" if on else "      %s[/font_size]\n") % val
+			if on and more != "":
+				s += "[color=%s][font_size=13]%s[/font_size][/color]\n" % [DIM, more]
+			continue
 		s += "[color=%s]%s[/color]\n" % [HEAD, sl["name"]]
 		s += ("[b][color=#ffe08a]◀ %s ▶[/color][/b]\n" if on else "    %s\n") % val
 		if on and more != "":
@@ -598,14 +606,22 @@ func _list_text() -> String:
 static func _figures(t: Dictionary) -> Array:
 	var st: Dictionary = t["stats"]
 	var a: Dictionary = t["armor"]
+	var sg: Dictionary = t["signature"]
 	return [
 		["Weight", t["mass_t"], "%.1f t", -1], ["Suspension carries", st["capacity_t"], "%d t", 1],
 		["Top speed", t["top_speed_kmh"], "%d km/h", 1], ["Power", st["hp_per_t"], "%.1f hp/t", 1],
 		["Hull turn", t["hull_traverse_deg_s"], "%d°/s", 1], ["Turret turn", t["turret_traverse_deg_s"], "%d°/s", 1],
 		["Gun at 500 m", st["pen_500"], "%d mm", 1], ["Best round", st["pen_best"], "%d mm", 1],
-		["Loading", t["gun"]["reload_s"], "%.1f s", -1], ["Spread on the move", t["move_spread_mrad"], "%.1f mrad", -1],
+		["Loading", t["gun"]["reload_s"], "%.1f s", -1], ["Aiming error", 100.0 * float(t["sight"]["error"]), "%d%%", -1],
+		["Shot spread", t["spread_mrad"], "%.2f mrad", -1], ["Spread on the move", t["move_spread_mrad"], "%.1f mrad", -1],
 		["Hull front", TankBuilder.los_mm(a["hull_front_upper"]), "%d mm eff.", 1], ["Turret front", TankBuilder.los_mm(a["turret_front"]), "%d mm eff.", 1],
 		["Weakest side", st["side_mm"], "%d mm eff.", 1],
+		["Crew's view", 100.0 * float(t["vision"]["open"]), "%d%%", 1],
+		["Seen standing still", 100.0 * float(sg["seen"]) * float(sg["still"]), "%d%%", -1],
+		["Seen moving", 100.0 * float(sg["seen"]) * (1.0 + 0.5 * float(sg["noise"])) / 1.5, "%d%%", -1],
+		["Fire risk", 100.0 * float(t["fire_factor"]), "%d%%", -1], ["Ammo explosion risk", 100.0 * float(t["detonation_factor"]), "%d%%", -1],
+		["Splinters inside", 100.0 * float(t["spall_factor"]) * float(a["hull_front_upper"]["spall"]), "%d%%", -1],
+		["Crew protection", 100.0 * float(t["crew_protection"]), "%d%%", 1], ["Field repairs", 100.0 * float(t["field_repair"]), "%d%%", 1],
 	]
 
 func _stats_text(d: Dictionary, was: Dictionary) -> String:
@@ -614,12 +630,12 @@ func _stats_text(d: Dictionary, was: Dictionary) -> String:
 	var t := TankBuilder.assemble(d)
 	var st: Dictionary = t["stats"]
 	var old: Array = _figures(TankBuilder.assemble(was)) if not was.is_empty() else []
-	var s := "[b]%s tank, %d points[/b]\n" % [st["class"], st["points"]]
+	var s := "[b]%s tank, %d points[/b]\n[font_size=14][table=2]" % [st["class"], st["points"]]
 	var split: Dictionary = st["points_split"]
 	for k in split:
 		var n := clampi(int(round(float(split[k]) / 22.0)), 0, 10)
-		s += "[color=%s]%s[/color] [font_size=13]%s[color=#4a4f45]%s[/color][/font_size]\n" % [HEAD, k, "▮".repeat(n), "▮".repeat(10 - n)]
-	s += "\n[table=2]"
+		s += "[cell][color=%s]%s[/color] [font_size=11]%s[color=#4a4f45]%s[/color][/font_size]   [/cell]" % [HEAD, k, "▮".repeat(n), "▮".repeat(10 - n)]
+	s += "[/table]\n[font_size=6]\n[/font_size][table=2]"
 	var now := _figures(t)
 	for i in now.size():
 		var f: Array = now[i]
@@ -630,11 +646,11 @@ func _stats_text(d: Dictionary, was: Dictionary) -> String:
 				var better: bool = (float(f[1]) - float(old[i][1])) * f[3] > 0.0
 				v = "[color=%s]%s[/color] [font_size=13][color=%s]was %s[/color][/font_size]" % [GOOD if better else BAD, v, DIM, o.split(" ")[0]]
 		s += "[cell][color=%s]%s[/color]  [/cell][cell]%s[/cell]" % [HEAD, f[0], v]
-	s += "[/table]\n"
+	s += "[/table][font_size=6]\n[/font_size]"
 	for p in st["problems"]:
 		s += "\n[color=%s][b]%s. It can't go to battle like this.[/b][/color]" % [BAD, p]
 	for w in st["warnings"]:
 		s += "\n[color=#ffcf6b]%s[/color]" % w
 	if VIEWS[view] == "armor":
-		s += "\n[color=%s][font_size=14]Armor colours: red under 40 mm, yellow 80, green 135, blue 160 and up[/font_size][/color]" % DIM
-	return s
+		s += "\n[color=%s]Armor colours: red under 40 mm, yellow 80, green 135, blue 160 and up[/color]" % DIM
+	return s + "[/font_size]"

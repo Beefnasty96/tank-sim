@@ -10,9 +10,9 @@ const CM := preload("res://scripts/crew_models.gd")
 
 static func build(t) -> void:
 	var d: Dictionary = t.data["design"]
-	var h := TankBuilder.picked(d, "hull")
-	var tu := TankBuilder.picked(d, "turret")
-	var g := TankBuilder.picked(d, "gun")
+	var h := TankBuilder.hull_of(d)
+	var tu := TankBuilder.turret_of(d)
+	var g := TankBuilder.gun_of(d)
 	var paint: Array = TankBuilder.picked(d, "paint")["colors"]
 	var base := Color(paint[0][0], paint[0][1], paint[0][2])
 	var m := {
@@ -41,9 +41,10 @@ static func build(t) -> void:
 		"sherman": TankModels.sherman_hull(hull, m)
 		"t34": TankModels.t34_hull(hull, m)
 		"panther": TankModels.panther_hull(hull, m)
-		_: _hull(hull, h, s, TankBuilder.picked(d, "engine"), m)
+		_: _hull(hull, h, s, TankBuilder.picked(d, "engine"), d["exhaust"], m)
 	_gear(hull, d, h, s, m)
 	_hull_addon(hull, String(TankBuilder.picked(d, "hull_addon")["style"]), h, s, m)
+	_skirts(hull, String(TankBuilder.picked(d, "skirts")["style"]), s, m)
 	match tu.get("detail", ""):
 		"sherman": TankModels.sherman_turret(tur, m)
 		"t34": TankModels.t34_turret(tur, m)
@@ -53,7 +54,10 @@ static func build(t) -> void:
 	if d["sight"] in ["rangefinder", "em1_6"]:
 		_rangefinder(tur, tu, m)
 	_turret_addon(tur, gun, String(TankBuilder.picked(d, "turret_addon")["style"]), tu, s, m)
-	if tu.get("detail", "") == "sherman" and d["gun"] == "m3_75":
+	if g.has("changed") or tu.has("new_mantlet"):
+		_mantlet(gun, String(tu["mantlet"]), tu, g, s, m)
+		_barrel(gun, g, float(t.model["barrel_length"]), m)
+	elif tu.get("detail", "") == "sherman" and d["gun"] == "m3_75":
 		TankModels.sherman_gun(gun, m)
 	elif tu.get("detail", "") == "t34" and d["gun"] == "zis_85":
 		TankModels.t34_gun(gun, m)
@@ -63,6 +67,8 @@ static func build(t) -> void:
 		_mantlet(gun, String(tu["mantlet"]), tu, g, s, m)
 		_barrel(gun, g, float(t.model["barrel_length"]), m)
 	_kit(hull, tur, String(TankBuilder.picked(d, "kit")["style"]), h, tu, s, m)
+	_foliage(hull, tur, d["foliage"], tu, s, m)
+	_lights(hull, tur, gun, d["lights"], h, tu, s, m)
 	_markings(hull, tur, String(TankBuilder.picked(d, "marking")["style"]), h, tu, s, d)
 	for n in [hull, tur, gun]:
 		K.merge(n)
@@ -107,7 +113,7 @@ static func _slice(y: float, zf: float, zr: float, hw: float, corner: float, pik
 static func _hw_at(s: Dictionary, y: float) -> float:
 	return s["WU"] * 0.5 - maxf(y - s["fy"], 0.0) * s["side"]
 
-static func _hull(hull: Node3D, h: Dictionary, s: Dictionary, e: Dictionary, m: Dictionary) -> void:
+static func _hull(hull: Node3D, h: Dictionary, s: Dictionary, e: Dictionary, exhaust: String, m: Dictionary) -> void:
 	var b: Material = m["base"]
 	var front: float = s["front"]
 	var rear: float = s["rear"]
@@ -172,8 +178,6 @@ static func _hull(hull: Node3D, h: Dictionary, s: Dictionary, e: Dictionary, m: 
 			K.box(hull, Vector3(w_out - s["WU"] * 0.5 + 0.1, 0.03, s["L"] * 0.97), Vector3(sd * (w_out + s["WU"] * 0.5 - 0.1) * 0.5, fy + 0.02, 0), b)
 		K.box(hull, Vector3(fw, 0.03, 0.45), Vector3(sd * (wl + fw * 0.5), fy - 0.03, front - 0.1), b, Vector3(-20, 0, 0))
 		K.box(hull, Vector3(fw, 0.03, 0.3), Vector3(sd * (wl + fw * 0.5), fy - 0.03, rear + 0.04), b, Vector3(18, 0, 0))
-		K.cyl(hull, 0.08, 0.08, 0.1, Vector3(sd * w_out * 0.72, fy + 0.13, front + 0.06 + s["pike"] * w_out * 0.72), m["glass"], Vector3(-90, 0, 0), 12)
-		K.cyl(hull, 0.09, 0.06, 0.12, Vector3(sd * w_out * 0.72, fy + 0.13, front + 0.13 + s["pike"] * w_out * 0.72), m["dark"], Vector3(-90, 0, 0), 12)
 		K.box(hull, Vector3(0.06, 0.12, 0.16), Vector3(sd * wl * 0.6, lerpf(cl, yn, 0.5), lower_z.call(lerpf(cl, yn, 0.5)) - 0.04 + s["pike"] * wl * 0.6), m["dark"])
 		if h.get("skirt", false):
 			# Armored bazooka plates that belong to this hull.
@@ -192,7 +196,26 @@ static func _hull(hull: Node3D, h: Dictionary, s: Dictionary, e: Dictionary, m: 
 				K.box(hull, Vector3(hw_top * 0.48, 0.025, 0.03), Vector3(sd * hw_top * 0.64, top + 0.03, lerpf(z0, z1, 0.14 + i * 0.145)), b)
 			K.cyl(hull, 0.06, 0.06, 0.03, Vector3(sd * hw_top * 0.3, top + 0.06, z0 + 0.15), m["dark"])
 	var ey := lerpf(cl, top, 0.62)
-	if e["fuel"] == "diesel":
+	var ez: float = rear_at.call(ey)
+	if exhaust in ["muffler", "twin_muffler"]:
+		var drums := [0.0] if exhaust == "muffler" else [-wl * 0.45, wl * 0.45]
+		for x in drums:
+			K.cyl(hull, 0.2, 0.2, wl * (1.1 if exhaust == "muffler" else 0.7), Vector3(x, ey, ez + 0.22), m["metal"], Vector3(0, 0, 90), 16)
+			K.cyl(hull, 0.05, 0.05, 0.25, Vector3(x + wl * 0.25, ey + 0.28, ez + 0.22), m["metal"])
+	elif exhaust in ["high", "deflector"]:
+		for x in [-0.45, 0.45]:
+			K.cyl(hull, 0.07, 0.07, 0.75, Vector3(x, top + 0.1, rear_at.call(top) + 0.1), m["metal"])
+			K.cyl(hull, 0.075, 0.07, 0.22, Vector3(x, top + 0.5, rear_at.call(top) + 0.18), m["metal"], Vector3(45, 0, 0))
+		if exhaust == "deflector":
+			K.box(hull, Vector3(wl * 1.5, 0.03, 0.5), Vector3(0, ey - 0.25, ez + 0.28), b, Vector3(-25, 0, 0))
+	elif exhaust == "open":
+		for x in [-0.6, -0.4, 0.4, 0.6]:
+			K.cyl(hull, 0.055, 0.06, 0.5, Vector3(x, ey, ez + 0.2), m["metal"], Vector3(70, 0, 0))
+	elif exhaust == "fishtail":
+		for x in [-0.45, 0.45]:
+			K.cyl(hull, 0.06, 0.06, 0.3, Vector3(x, ey, ez + 0.1), m["metal"], Vector3(80, 0, 0))
+			K.box(hull, Vector3(0.34, 0.05, 0.22), Vector3(x, ey + 0.02, ez + 0.34), m["metal"], Vector3(-10, 0, 0))
+	elif e["fuel"] == "diesel":
 		for x in [-0.45, 0.45]:
 			K.cyl(hull, 0.07, 0.08, 0.24, Vector3(x, ey, rear_at.call(ey) + 0.08), m["metal"], Vector3(75, 0, 0))
 	else:
@@ -239,14 +262,26 @@ static func _gear(hull: Node3D, d: Dictionary, h: Dictionary, s: Dictionary, m: 
 	var style := String(TankBuilder.picked(d, "suspension")["style"])
 	var tk := TankBuilder.picked(d, "tracks")
 	var w := float(tk["width_m"])
+	var wheel_kind: String = d["wheels"]
+	var fittings: String = d["trackgear"]
+	var pattern := String(tk["pattern"])
+	var original := wheel_kind == "std" and not (fittings in ["grousers", "ice", "duckbill", "snow", "pads"])
+	match fittings:
+		"duckbill", "snow":
+			w *= 1.12 if fittings == "duckbill" else 1.2
+		"grousers", "ice":
+			pattern = "comb"
+		"pads":
+			pattern = "rubber"
+	var tire: Material = m["metal"] if wheel_kind in ["steel", "internal"] else m["rubber"]
 	# The photo-matched running gear, when it is all original.
-	if h.get("detail", "") == "sherman" and style == "vvss" and absf(w - 0.42) < 0.05 and s["layout"]["transmission"] == "front":
+	if original and h.get("detail", "") == "sherman" and style == "vvss" and absf(w - 0.42) < 0.05 and s["layout"]["transmission"] == "front":
 		TankModels.sherman_gear(hull, m)
 		return
-	if h.get("detail", "") == "t34" and style == "christie" and absf(w - 0.5) < 0.05 and s["layout"]["transmission"] == "rear":
+	if original and h.get("detail", "") == "t34" and style == "christie" and absf(w - 0.5) < 0.05 and s["layout"]["transmission"] == "rear":
 		TankModels.t34_gear(hull, m)
 		return
-	if h.get("detail", "") == "panther" and style == "interleaved" and absf(w - 0.66) < 0.05 and s["layout"]["transmission"] == "front":
+	if original and h.get("detail", "") == "panther" and style == "interleaved" and absf(w - 0.66) < 0.05 and s["layout"]["transmission"] == "front":
 		TankModels.panther_gear(hull, m)
 		return
 	var tx: float = s["WL"] * 0.5 + 0.04 + w * 0.5
@@ -346,17 +381,21 @@ static func _gear(hull: Node3D, d: Dictionary, h: Dictionary, s: Dictionary, m: 
 				for sd in [-1.0, 1.0]:
 					var outer := i % 2 == 0
 					var xo := tx + (w * 0.24 if outer else -w * 0.06)
-					K.wheel(hull, r, 0.09, Vector3(sd * xo, yb + r, z), m["rubber"], m["base"], sd)
-					K.wheel(hull, r, 0.09, Vector3(sd * (xo - w * 0.33), yb + r, z), m["rubber"], m["base"], sd)
+					K.wheel(hull, r, 0.09, Vector3(sd * xo, yb + r, z), tire, m["base"], sd)
+					K.wheel(hull, r, 0.09, Vector3(sd * (xo - w * 0.33), yb + r, z), tire, m["base"], sd)
 			mid_y = minf(mid_y, yb + 0.92)
 	for sd in [-1.0, 1.0]:
 		for wh in wheels:
 			var r: float = wh[1]
 			var p := Vector3(sd * tx, yb + r, wh[0])
-			K.wheel(hull, r, ww, p, m["rubber"], m["base"], sd)
-			if r > 0.3:  # spokes or ribs on the bigger wheels
-				for i in (3 if style != "torsion_big" else 5):
-					K.box(hull, Vector3(0.02, 0.05, r * 1.35), p + Vector3(sd * (ww * 0.5 + 0.012), 0, 0), m["dark"], Vector3(i * (60.0 if style != "torsion_big" else 36.0), 0, 0))
+			K.wheel(hull, r, ww, p, tire, m["base"], sd)
+			if wheel_kind in ["solid", "pressed", "alloy"]:
+				K.cyl(hull, r * 0.8, r * 0.72, 0.03, p + Vector3(sd * (ww * 0.5 + 0.01), 0, 0), m["metal"] if wheel_kind == "alloy" else m["base"], Vector3(0, 0, sd * -90.0), 14)
+			elif r > 0.3 or wheel_kind in ["spoked", "starfish"]:  # spokes or ribs on the bigger wheels
+				var five := style == "torsion_big" or wheel_kind == "starfish"
+				var arms := 6 if wheel_kind == "spoked" else (5 if five else 3)
+				for i in arms:
+					K.box(hull, Vector3(0.02, 0.05 if arms < 6 else 0.035, r * 1.35), p + Vector3(sd * (ww * 0.5 + 0.012), 0, 0), m["dark"], Vector3(i * (30.0 if arms == 6 else (36.0 if five else 60.0)), 0, 0))
 		for i in rollers:
 			K.cyl(hull, 0.09, 0.09, ww, Vector3(sd * tx, mid_y - 0.13, lerpf(c0, c1, (i + 0.5) / rollers)), m["rubber"], Vector3(0, 0, 90), 10)
 		# Drive sprocket at the gearbox end, idler at the other.
@@ -379,7 +418,7 @@ static func _gear(hull: Node3D, d: Dictionary, h: Dictionary, s: Dictionary, m: 
 	var path := TankModels._track_path(ff, fy, re + 0.03, rr, ry, re + 0.02, top, minf(c0, ff + re) - 0.02, maxf(c1, rr - re) + 0.02)
 	for sd in [-1.0, 1.0]:
 		K.track_loop(hull, path, sd * tx, w, 0.06, m["track"])
-		_links(hull, path, sd * tx, w, String(tk["pattern"]), m)
+		_links(hull, path, sd * tx, w, pattern, m)
 
 ## HVSS bogie: twin wheels each side of a horizontal spring.
 static func _hvss(n: Node3D, x: float, o: float, bz: float, w: float, m: Dictionary) -> void:
@@ -619,7 +658,7 @@ static func _barrel(gun: Node3D, g: Dictionary, length: float, m: Dictionary) ->
 	var r0 := cal * 0.86 + 0.008
 	var r1 := cal * 0.62 + 0.008
 	var brake: String = g["brake"]
-	var tip := {"none": 0.0, "single": 0.22, "double": 0.34, "ball": 0.2, "tbar": 0.16, "weight": 0.24}.get(brake, 0.0) as float * (0.6 + cal * 5.0)
+	var tip := {"none": 0.0, "single": 0.22, "double": 0.34, "ball": 0.2, "tbar": 0.16, "weight": 0.24, "pepper": 0.36, "triple": 0.44, "hider": 0.3}.get(brake, 0.0) as float * (0.6 + cal * 5.0)
 	var l := length - tip
 	# Two-step tube: thicker jacket near the turret.
 	K.cyl(gun, r1 * 1.12, r0, l * 0.5, Vector3(0, 0, -l * 0.25), b, Vector3(-90, 0, 0), 14)
@@ -640,6 +679,18 @@ static func _barrel(gun: Node3D, g: Dictionary, length: float, m: Dictionary) ->
 		"tbar":
 			K.cyl(gun, r1 * 1.2, r1 * 1.2, tip, Vector3(0, 0, z - tip * 0.5), m["dark"], Vector3(-90, 0, 0), 12)
 			K.cyl(gun, r1 * 1.25, r1 * 1.25, r1 * 6.4, Vector3(0, 0, z - tip * 0.6), m["dark"], Vector3(0, 0, 90), 12)
+		"triple":
+			K.cyl(gun, r1 * 1.35, r1 * 1.35, tip, Vector3(0, 0, z - tip * 0.5), m["dark"], Vector3(-90, 0, 0), 12)
+			for k in [0.2, 0.52, 0.86]:
+				K.box(gun, Vector3(r1 * 4.6, r1 * 2.4, tip * 0.14), Vector3(0, 0, z - tip * k), m["dark"])
+		"pepper":
+			K.cyl(gun, r1 * 1.55, r1 * 1.55, tip, Vector3(0, 0, z - tip * 0.5), b, Vector3(-90, 0, 0), 14)
+			for k in 5:
+				for i in 8:
+					var a := TAU * (i + 0.5 * (k % 2)) / 8.0
+					K.sphere(gun, r1 * 0.28, r1 * 0.5, Vector3(cos(a) * r1 * 1.5, sin(a) * r1 * 1.5, z - tip * (0.15 + 0.17 * k)), m["rubber"])
+		"hider":
+			K.cyl(gun, r1 * 2.3, r1 * 1.1, tip, Vector3(0, 0, z - tip * 0.5), m["dark"], Vector3(-90, 0, 0), 14)
 		"weight":
 			K.cyl(gun, r1 * 1.7, r1 * 1.7, tip, Vector3(0, 0, z - tip * 0.5), b, Vector3(-90, 0, 0), 14)
 	# The bore.
@@ -688,6 +739,16 @@ static func _hull_addon(hull: Node3D, style: String, h: Dictionary, s: Dictionar
 				for sx in [-1.0, 1.0]:
 					for e in [0.1, 0.82]:
 						K.cyl(f["node"], 0.035, 0.035, 0.03, Vector3(sx * f["half"] * 0.78, 0.06, len * e), m["dark"], Vector3.ZERO, 8)
+		"wheels":
+			for f in frames:
+				for x in ([-0.45, 0.45] if frames.size() == 1 else [0.0]):
+					K.cyl(f["node"], minf(0.3, len * 0.42), minf(0.3, len * 0.42), 0.12, Vector3(x, 0.07, len * 0.5), m["rubber"], Vector3.ZERO, 18)
+					K.cyl(f["node"], minf(0.2, len * 0.3), minf(0.2, len * 0.3), 0.15, Vector3(x, 0.07, len * 0.5), m["base"], Vector3.ZERO, 16)
+		"plate_nose":
+			var hh: float = s["yn"] - s["cl"]
+			K.box(hull, Vector3(s["WL"] * 0.92, Vector2(hh, s["dl"]).length() * 0.85, 0.05), Vector3(0, s["cl"] + hh * 0.5, s["front"] + s["dl"] * 0.5 - 0.03 + s["pike"] * s["WL"] * 0.2), m["base"], Vector3(-rad_to_deg(atan2(s["dl"], hh)), 0, 0))
+		"plate_rear":
+			K.box(hull, Vector3(s["WL"] * 0.95, s["H"] * 0.5, 0.04), Vector3(0, s["cl"] + s["H"] * 0.32, s["rear"] - s["dr"] * 0.32 + 0.03), m["base"], Vector3(-rad_to_deg(atan2(s["dr"], s["H"])), 0, 0))
 	if style in ["plate_side", "plate_all"]:
 		for sd in [-1.0, 1.0]:
 			if style == "plate_all":
@@ -700,18 +761,39 @@ static func _hull_addon(hull: Node3D, style: String, h: Dictionary, s: Dictionar
 			for i in 3:
 				var y: float = s["fy"] + 0.12 + i * minf(0.19, su * 0.3)
 				K.cyl(hull, 0.09, 0.1, z1 - z0, Vector3(sd * (_hw_at(s, y) + 0.1), y, (z0 + z1) * 0.5), m["wood"], Vector3(90, 0, 0), 8)
-	elif style == "skirts":
-		var x: float = maxf(s["W"] * 0.5, s["WU"] * 0.5) + 0.07
-		var n := 5
-		var span: float = s["L"] * 0.86
-		for sd in [-1.0, 1.0]:
-			for i in n:
-				K.box(hull, Vector3(0.015, s["H"] * 0.62, span / n - 0.02), Vector3(sd * x, s["fy"] - 0.02, (i - n * 0.5 + 0.5) * span / n), m["base"], Vector3(0, 0, sd * 2.0))
-			K.box(hull, Vector3(0.05, 0.03, span), Vector3(sd * (x - 0.04), s["fy"] + s["H"] * 0.29, 0), m["dark"])
-	elif style == "mesh":
-		var x: float = maxf(s["W"] * 0.5, s["WU"] * 0.5) + 0.16
-		for sd in [-1.0, 1.0]:
-			_lattice(hull, Vector3(sd * x, s["fy"] + 0.12, 0), s["L"] * 0.8, s["H"] * 0.75, m["metal"])
+	elif style == "mesh_front":
+		for f in frames:
+			var n := Node3D.new()
+			n.rotation_degrees = Vector3(0, 0, 90)
+			n.position = Vector3(0, 0.12, len * 0.48)
+			(f["node"] as Node3D).add_child(n)
+			_lattice(n, Vector3.ZERO, len * 0.85, f["half"] * 1.7, m["metal"])
+
+## What hangs outside the tracks.
+static func _skirts(hull: Node3D, style: String, s: Dictionary, m: Dictionary) -> void:
+	var x: float = maxf(s["W"] * 0.5, s["WU"] * 0.5) + 0.07
+	var span: float = s["L"] * 0.86
+	var fy: float = s["fy"]
+	match style:
+		"skirts", "sand", "flaps", "half", "casing":
+			var n := {"skirts": 5, "sand": 3, "flaps": 9, "half": 6, "casing": 4}[style] as int
+			var high: float = s["H"] * ({"skirts": 0.62, "sand": 0.42, "flaps": 0.36, "half": 0.3, "casing": 0.66}[style] as float)
+			var y: float = fy + s["H"] * 0.29 - high * 0.5
+			var thick := 0.05 if style == "casing" else 0.015
+			for sd in [-1.0, 1.0]:
+				for i in n:
+					K.box(hull, Vector3(thick, high, span / n - 0.02), Vector3(sd * x, y, (i - n * 0.5 + 0.5) * span / n),
+						m["canvas"] if style == "flaps" else m["base"], Vector3(0, 0, sd * 2.0))
+					if style == "casing":  # mud chutes
+						K.box(hull, Vector3(0.03, high * 0.3, span / n * 0.4), Vector3(sd * (x + 0.025), y - high * 0.05, (i - n * 0.5 + 0.5) * span / n), m["dark"])
+				K.box(hull, Vector3(0.05, 0.03, span), Vector3(sd * (x - 0.04), fy + s["H"] * 0.29, 0), m["dark"])
+		"logs":
+			for sd in [-1.0, 1.0]:
+				for i in 4:
+					K.box(hull, Vector3(0.05, 0.15, span), Vector3(sd * x, fy + s["H"] * 0.2 - i * 0.17, 0), m["wood"])
+		"mesh":
+			for sd in [-1.0, 1.0]:
+				_lattice(hull, Vector3(sd * (x + 0.09), fy + 0.12, 0), s["L"] * 0.8, s["H"] * 0.75, m["metal"])
 
 ## A wire mesh panel standing along Z.
 static func _lattice(p: Node3D, c: Vector3, length: float, height: float, mat: Material) -> void:
@@ -733,6 +815,20 @@ static func _turret_addon(tur: Node3D, gun: Node3D, style: String, tu: Dictionar
 				for i in 5:
 					var z := lerpf(-lf * 0.5, lr * 0.65, i / 4.0)
 					K.box(tur, Vector3(0.06, h * 0.5, 0.17), Vector3(sd * (_turret_x(tu, h * 0.45, z) + 0.04), h * 0.45, z), m["track"], Vector3(0, 0, sd * float(tu["side_deg"]) * 0.8))
+		"wheels":
+			K.cyl(tur, h * 0.36, h * 0.36, 0.14, Vector3(0, h * 0.45, lr + 0.1), m["rubber"], Vector3(90, 0, 0), 18)
+			K.cyl(tur, h * 0.24, h * 0.24, 0.17, Vector3(0, h * 0.45, lr + 0.1), m["base"], Vector3(90, 0, 0), 16)
+		"roof":
+			for z in [-lf * 0.3, lr * 0.5]:
+				var y := minf(TankBuilder.top_at(tu, 0.0, z - 0.2), TankBuilder.top_at(tu, 0.0, z + 0.2))
+				K.box(tur, Vector3(minf(float(tu["front_width"]), float(tu["rear_width"])) * 0.42, 0.05, 0.42), Vector3(0, y + 0.02, z), m["turret"])
+		"rear":
+			K.box(tur, Vector3(float(tu["rear_width"]) * 0.72, h * 0.62, 0.09), Vector3(0, h * 0.42, lr + 0.02), m["turret"])
+		"logs":
+			for sd in [-1.0, 1.0]:
+				for i in 2:
+					var y := h * (0.28 + i * 0.27)
+					K.cyl(tur, 0.09, 0.1, (lf + lr) * 0.5, Vector3(sd * (_turret_x(tu, y, 0.1) + 0.09), y, (lr - lf) * 0.4), m["wood"], Vector3(90, 0, 0), 8)
 		"cheeks":
 			var fw := float(tu["front_width"])
 			for sd in [-1.0, 1.0]:
@@ -832,6 +928,58 @@ static func _kit(hull: Node3D, tur: Node3D, style: String, h: Dictionary, tu: Di
 					var z := rng.randf_range(-float(tu["len_front"]) * 0.6, float(tu["len_rear"]) * 0.8)
 					var y := rng.randf_range(0.2, s["th"] * 0.8)
 					K.sphere(tur, rng.randf_range(0.1, 0.2), rng.randf_range(0.16, 0.28), Vector3(sd * _turret_x(tu, y, z), y, z), m["leaf"])
+		"rack":
+			for y in [0.25, 0.42]:
+				K.box(tur, Vector3(tu["rear_width"] * 0.85, 0.025, 0.025), Vector3(0, s["th"] * y * 1.3, float(tu["len_rear"]) + 0.42), m["metal"])
+				for sd in [-1.0, 1.0]:
+					K.box(tur, Vector3(0.025, 0.025, 0.5), Vector3(sd * tu["rear_width"] * 0.42, s["th"] * y * 1.3, float(tu["len_rear"]) + 0.18), m["metal"])
+			for i in 3:
+				K.sphere(tur, 0.18, 0.34, Vector3((i - 1) * tu["rear_width"] * 0.26, s["th"] * 0.45, float(tu["len_rear"]) + 0.2), m["canvas"])
+		"tarp":
+			K.cyl(hull, 0.13, 0.13, s["WU"] * 0.72, Vector3(0, s["top"] + 0.13, s["rear"] - s["dr"] - 0.2), m["canvas"], Vector3(0, 0, 90), 12)
+			for x in [-0.25, 0.25]:
+				K.cyl(hull, 0.137, 0.137, 0.04, Vector3(x * s["WU"], s["top"] + 0.13, s["rear"] - s["dr"] - 0.2), m["dark"], Vector3(0, 0, 90), 12)
+		"pots":
+			for sd in [-1.0, 1.0]:
+				K.cyl(hull, 0.13, 0.13, 0.5, Vector3(sd * s["WU"] * 0.3, s["top"] - 0.2, s["rear"] + 0.1), m["dark"], Vector3(0, 0, 90), 14)
+		"jib":
+			var jx: float = s["WU"] * 0.36
+			K.cyl(hull, 0.05, 0.06, 1.1, Vector3(jx, s["top"] + 0.5, s["rear"] - s["dr"] - 0.25), m["base"], Vector3.ZERO, 10)
+			K.box(hull, Vector3(1.5, 0.08, 0.08), Vector3(jx - 0.65, s["top"] + 1.05, s["rear"] - s["dr"] - 0.25), m["base"], Vector3(0, 0, -8))
+			K.cyl(hull, 0.012, 0.012, 0.6, Vector3(jx - 1.3, s["top"] + 0.85, s["rear"] - s["dr"] - 0.25), m["metal"], Vector3.ZERO, 6)
+		"sledge":
+			var zz: float = s["rear"] + 1.7
+			for sd in [-1.0, 1.0]:
+				K.box(hull, Vector3(0.12, 0.08, 1.7), Vector3(sd * 0.6, 0.06, zz), m["wood"])
+				K.cyl(hull, 0.015, 0.015, 1.0, Vector3(sd * 0.4, 0.32, s["rear"] + 0.45), m["metal"], Vector3(72, 0, 0), 6)
+			K.box(hull, Vector3(1.4, 0.05, 1.5), Vector3(0, 0.13, zz), m["wood"])
+			for i in 3:
+				K.box(hull, Vector3(0.36, 0.3, 1.0), Vector3((i - 1) * 0.42, 0.3, zz), m["canvas"])
+		"launcher":
+			var x2: float = s["loader"][0] * 0.4
+			K.cyl(tur, 0.07, 0.08, 0.14, Vector3(x2, TankBuilder.top_at(tu, x2, 0.45) + 0.05, 0.45), m["dark"], Vector3(-25, 0, 0), 12)
+		"dischargers":
+			for sd in [-1.0, 1.0]:
+				var zf := -float(tu["len_front"]) * 0.35
+				for i in 3:
+					K.cyl(tur, 0.045, 0.045, 0.26, Vector3(sd * (_turret_x(tu, s["th"] * 0.6, zf) + 0.09), s["th"] * 0.6 + (i % 2) * 0.05, zf + i * 0.11), m["dark"], Vector3(-50, sd * -20.0, 0), 10)
+		"aerial":
+			var z3 := float(tu["len_rear"]) * 0.55
+			var x3: float = s["gx"] * tu["rear_width"] * 0.24
+			var y3 := TankBuilder.top_at(tu, x3, z3)
+			K.cyl(tur, 0.012, 0.018, 2.0, Vector3(x3, y3 + 1.0, z3), m["metal"], Vector3.ZERO, 6)
+			for i in 6:
+				K.cyl(tur, 0.006, 0.006, 0.7, Vector3(x3 + cos(i * TAU / 6) * 0.25, y3 + 2.2, z3 + sin(i * TAU / 6) * 0.25), m["metal"], Vector3(sin(i * TAU / 6) * 45, 0, -cos(i * TAU / 6) * 45), 4)
+		"plow":
+			var ny: float = lerpf(s["cl"], s["yn"], 0.55)
+			K.box(hull, Vector3(s["W"] * 0.8, 0.12, 0.12), Vector3(0, ny, s["front"] - 0.12), m["metal"])
+			for i in 5:
+				K.box(hull, Vector3(0.09, 0.4, 0.5), Vector3((i - 2) * s["W"] * 0.18, ny - 0.02, s["front"] - 0.36), m["metal"], Vector3(38, 0, 0))
+		"guards":
+			for sd in [-1.0, 1.0]:
+				for e in [[s["front"] - 0.05, -24.0], [s["rear"] + 0.05, 24.0]]:
+					K.box(hull, Vector3((s["W"] - s["WL"]) * 0.5 + 0.06, 0.04, 0.55), Vector3(sd * (s["W"] + s["WL"]) * 0.25, fy + 0.02, e[0]), m["base"], Vector3(e[1], 0, 0))
+					K.box(hull, Vector3((s["W"] - s["WL"]) * 0.5 + 0.02, 0.3, 0.02), Vector3(sd * (s["W"] + s["WL"]) * 0.25, fy - 0.24, e[0] + signf(e[1]) * 0.22), m["rubber"])
 		"spares":
 			for sd in [-1.0, 1.0]:
 				K.wheel(hull, 0.27, 0.14, Vector3(side.call(sd, gy + 0.15) + sd * 0.05, fy + 0.33, s["tz"] + s["L"] * 0.2), m["rubber"], m["base"], sd)
@@ -846,6 +994,113 @@ static func _kit(hull: Node3D, tur: Node3D, style: String, h: Dictionary, tu: Di
 			if heavy:
 				K.cyl(tur, 0.045, 0.03, 0.12, Vector3(x, y + 0.46, -1.05), m["metal"], Vector3(-90, 0, 0), 8)
 				K.cyl(tur, 0.1, 0.1, 0.02, Vector3(x, y + 0.6, -0.05), m["metal"], Vector3(90, 0, 0), 12)
+
+## Nets, branches and disguises.
+static func _foliage(hull: Node3D, tur: Node3D, kind: String, tu: Dictionary, s: Dictionary, m: Dictionary) -> void:
+	if kind == "none":
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var straw := K.mat(Color(0.66, 0.56, 0.28))
+	var cloth := K.mat(Color(0.42, 0.36, 0.22))
+	var white := K.mat(Color(0.7, 0.71, 0.68))
+	var z0: float = s["foot_z"] + s["du"] + 0.15
+	var z1: float = s["rear"] - s["dr"] - 0.15
+	var lf := float(tu["len_front"])
+	var lr := float(tu["len_rear"])
+	var on_hull := func(y: float, z: float, sd: float) -> Vector3: return Vector3(sd * _hw_at(s, y), y, z)
+	var on_turret := func(y: float, z: float, sd: float) -> Vector3: return Vector3(sd * _turret_x(tu, y, z), y, z)
+	match kind:
+		"branches", "grass":
+			for i in 54:
+				var sd := -1.0 if i % 2 == 0 else 1.0
+				var low := i < 30
+				var y := rng.randf_range(s["fy"] + 0.1, s["top"]) if low else rng.randf_range(0.12, s["th"] * 0.8)
+				var z := rng.randf_range(z0, z1) if low else rng.randf_range(-lf * 0.6, lr * 0.8)
+				var p: Vector3 = on_hull.call(y, z, sd) if low else on_turret.call(y, z, sd)
+				var tilt := Vector3(rng.randf_range(-35, 35), rng.randf_range(-40, 40), -sd * rng.randf_range(5, 35))
+				if kind == "branches":
+					K.cyl(hull if low else tur, 0.012, 0.02, 0.6, p + Vector3(sd * 0.05, 0.1, 0), m["wood"], tilt, 5)
+					for k in 3:
+						K.sphere(hull if low else tur, rng.randf_range(0.07, 0.12), rng.randf_range(0.12, 0.2), p + Vector3(sd * (0.06 + k * 0.03), -0.05 + k * 0.17, rng.randf_range(-0.16, 0.16)), m["leaf"])
+				else:
+					K.cyl(hull if low else tur, 0.0, 0.09, 0.45, p + Vector3(sd * 0.05, 0.1, 0), straw, tilt, 6)
+		"sheet":
+			for sd in [-1.0, 1.0]:
+				var lean := rad_to_deg(atan(s["side"]))
+				var hh: float = s["top"] - s["fy"]
+				for i in 3:
+					var z := lerpf(z0, z1, (i + 0.5) / 3.0)
+					var y: float = s["fy"] + hh * (0.6 - 0.05 * (i % 2))
+					K.box(hull, Vector3(0.02, hh * 0.8, (z1 - z0) / 3.0 - 0.12), Vector3(sd * (_hw_at(s, y) + 0.04), y, z), white, Vector3(2.0 - i * 2.0, 0, sd * lean))
+				for z in [-lf * 0.15, lr * 0.45]:
+					var y: float = s["th"] * 0.5
+					K.box(tur, Vector3(0.02, s["th"] * 0.7, 0.55), Vector3(sd * (_turret_x(tu, y, z) + 0.05), y, z), white, Vector3(3, 0, sd * float(tu["side_deg"])))
+		"net", "wire", "scrim", "burlap":
+			var mat: Material = {"net": m["leaf"], "wire": m["metal"], "scrim": cloth, "burlap": cloth}[kind]
+			var pieces := {"net": 150, "wire": 0, "scrim": 80, "burlap": 34}[kind] as int
+			var big := {"net": 0.13, "scrim": 0.16, "burlap": 0.42}.get(kind, 0.1) as float
+			if kind in ["net", "wire"]:
+				for sd in [-1.0, 1.0]:
+					_lattice(tur, Vector3(sd * (_turret_x(tu, s["th"] * 0.4, 0.0) + 0.07), s["th"] * 0.42, (lr - lf) * 0.3), (lf + lr) * 0.62, s["th"] * 0.7, m["dark"])
+					_lattice(hull, Vector3(sd * (_hw_at(s, s["fy"]) + 0.05), (s["fy"] + s["top"]) * 0.5, (z0 + z1) * 0.5), (z1 - z0) * 0.9, (s["top"] - s["fy"]) * 0.8, m["dark"])
+			for i in pieces:
+				var sd := -1.0 if i % 2 == 0 else 1.0
+				var low := i % 5 < 3
+				var y := rng.randf_range(s["fy"] + 0.08, s["top"] - 0.05) if low else rng.randf_range(0.1, s["th"] * 0.75)
+				var z := rng.randf_range(z0, z1) if low else rng.randf_range(-lf * 0.6, lr * 0.75)
+				var p: Vector3 = on_hull.call(y, z, sd) if low else on_turret.call(y, z, sd)
+				K.box(hull if low else tur, Vector3(0.025, big * (1.4 if kind == "scrim" else 0.8), big), p + Vector3(sd * 0.05, 0, 0), mat if kind != "net" or i % 3 > 0 else cloth,
+					Vector3(rng.randf_range(-30, 30), 0, sd * rng.randf_range(0, 14)))
+		"hay":
+			for i in 90:
+				var a := rng.randf() * TAU
+				var y := rng.randf_range(0.0, 1.0)
+				var r := 1.0 - 0.45 * y
+				K.cyl(tur, 0.05, 0.3, 0.6, Vector3(cos(a) * maxf(tu["rear_width"], 1.4) * 0.72 * r, s["th"] * (0.1 + y * 0.95), sin(a) * lr * 0.95 * r), straw, Vector3(rng.randf_range(-20, 20), 0, rng.randf_range(-20, 20)), 6)
+			for i in 60:
+				var sd := -1.0 if i % 2 == 0 else 1.0
+				K.cyl(hull, 0.05, 0.24, 0.7, Vector3(sd * (_hw_at(s, s["fy"]) + 0.06), rng.randf_range(s["fy"] + 0.1, s["top"]), rng.randf_range(z0, z1)), straw, Vector3(rng.randf_range(-20, 20), 0, 0), 6)
+		"dummy":
+			var y: float = s["top"] + s["th"] + 0.45
+			var w: float = s["W"] * 0.5
+			for z in [s["front"] * 0.55, 0.0, s["rear"] * 0.55, s["rear"] * 0.95]:
+				for sd in [-1.0, 1.0]:
+					K.box(hull, Vector3(0.05, y - s["fy"], 0.05), Vector3(sd * w, (y + s["fy"]) * 0.5, z), m["wood"])
+				K.box(hull, Vector3(w * 2.0, 0.05, 0.05), Vector3(0, y, z), m["wood"])
+			var zl: float = s["rear"] * 1.5
+			K.box(hull, Vector3(w * 2.0, 0.03, zl), Vector3(0, y + 0.03, s["rear"] * 0.95 - zl * 0.5), m["canvas"])
+			for sd in [-1.0, 1.0]:
+				K.box(hull, Vector3(0.03, (y - s["fy"]) * 0.45, zl), Vector3(sd * w, y - (y - s["fy"]) * 0.225, s["rear"] * 0.95 - zl * 0.5), m["canvas"])
+
+static func _lights(hull: Node3D, tur: Node3D, gun: Node3D, kind: String, h: Dictionary, tu: Dictionary, s: Dictionary, m: Dictionary) -> void:
+	var x: float = s["W"] * 0.36
+	var y: float = s["fy"] + 0.13
+	# On the fender, just ahead of the front plate at that height.
+	var z: float = s["front"] + s["pike"] * x - 0.05
+	if y > s["yn"]:
+		z = s["foot_z"] + s["pike"] * x + (y - s["yn"]) / maxf(s["top"] - s["yn"], 0.1) * s["du"] - 0.05
+	if not h.has("detail") and kind != "none":
+		for sd in ([-1.0] if kind in ["one", "notek"] else [-1.0, 1.0]):
+			K.cyl(hull, 0.08, 0.08, 0.1, Vector3(sd * x, y, z), m["glass"], Vector3(-90, 0, 0), 12)
+			K.cyl(hull, 0.09, 0.06, 0.12, Vector3(sd * x, y, z + 0.07), m["dark"], Vector3(-90, 0, 0), 12)
+			if kind == "notek":
+				K.box(hull, Vector3(0.24, 0.04, 0.2), Vector3(sd * x, y + 0.08, z), m["base"], Vector3(10, 0, 0))
+			if kind == "guards":
+				for k in 3:
+					K.cyl(hull, 0.015, 0.015, 0.34, Vector3(sd * x + (k - 1) * 0.11, y + 0.02, z - 0.1), m["metal"], Vector3(-18, 0, 0), 6)
+	var cx: float = s["cx"]
+	match kind:
+		"spot", "fg":
+			var big := 0.11 if kind == "spot" else 0.15
+			K.cyl(tur, big, big * 0.8, 0.14, Vector3(cx, s["ctop"] + 0.18, s["cz"] - 0.36), m["glass"], Vector3(-90, 0, 0), 14)
+			K.cyl(tur, big * 1.08, big * 0.7, 0.16, Vector3(cx, s["ctop"] + 0.18, s["cz"] - 0.28), m["dark"], Vector3(-90, 0, 0), 14)
+			K.cyl(tur, 0.02, 0.02, 0.2, Vector3(cx, s["ctop"] + 0.05, s["cz"] - 0.28), m["metal"], Vector3.ZERO, 6)
+		"ctl", "ir":
+			var r := 0.24 if kind == "ctl" else 0.15
+			var lx: float = -s["gx"] * minf(float(tu["front_width"]) * 0.36, 0.62)
+			K.cyl(gun, r, r, 0.05, Vector3(lx, s["th"] * 0.42, -0.38), m["glass"], Vector3(-90, 0, 0), 18)
+			K.cyl(gun, r * 1.08, r * 0.85, 0.24, Vector3(lx, s["th"] * 0.42, -0.25), m["dark"], Vector3(-90, 0, 0), 18)
 
 # ---------------------------------------------------------------- paint
 
@@ -899,6 +1154,21 @@ static func _camouflage(mats: Array, pattern: String, colors: Array) -> void:
 						elif q > 0.7: c = c3
 					"wash":
 						if a * 0.6 + fine * 0.9 > -0.45: c = white.darkened(0.06 * (fine + 1.0))
+					"dazzle":
+						var q := _tri(2.0 * x + y + (0.3 if _tri(x - y) > 0.0 else 0.0))
+						if q > 0.35: c = c2
+						elif q < -0.6: c = c3
+					"dots":
+						if fine > 0.35: c = c2
+						elif fine < -0.62: c = c3
+					"counter":
+						c = c1.lerp(c2, clampf(0.5 + 0.7 * sin(TAU * y), 0.0, 1.0))
+					"leaf":
+						var lu := fposmod(x * 7.0 + 0.5 * float(int(y * 7.0) % 2) + 0.12 * a, 1.0) - 0.5
+						var lv := fposmod(y * 7.0 + 0.12 * b, 1.0) - 0.5
+						if absf(lu) + 0.7 * absf(lv) + 0.1 * absf(sin(TAU * 4.0 * lv)) < 0.34: c = c2 if b > 0.0 else c3
+					"lattice":
+						if maxf(cos(TAU * 6.0 * (x + y)), cos(TAU * 6.0 * (x - y))) > 0.8: c = c2 if a > -0.3 else c3
 					"mud":
 						if b + fine * 1.3 > 1.0: c = Color(0.33, 0.25, 0.16)
 				img.set_pixel(i, j, c)
@@ -975,8 +1245,36 @@ static func _markings(hull: Node3D, tur: Node3D, style: String, h: Dictionary, t
 			"square":
 				K.box(n, Vector3(r * 1.5, r * 1.5, 0.008), Vector3.ZERO, white, Vector3(0, 0, 0))
 				K.box(n, Vector3(r * 1.25, r * 1.25, 0.012), Vector3.ZERO, red)
+			"chevron":
+				for sx in [-1.0, 1.0]:
+					K.box(n, Vector3(r * 1.5, r * 0.32, 0.008), Vector3(sx * r * 0.5, 0, 0), white, Vector3(0, 0, sx * -50.0))
+			"bigstar":
+				K.star(n, r * 1.15, Vector3.ZERO, Vector3.ZERO, white)
+				for i in 18:
+					K.box(n, Vector3(r * 0.42, r * 0.12, 0.007), Vector3(cos(i * TAU / 18) * r * 1.3, sin(i * TAU / 18) * r * 1.3, 0), white, Vector3(0, 0, i * 20.0 + 90.0))
+			"tally":
+				for i in 7:
+					K.box(n, Vector3(r * 0.09, r * 0.8, 0.008), Vector3((i - 3) * r * 0.24, 0, 0), white)
+				K.box(n, Vector3(r * 1.3, r * 0.09, 0.009), Vector3(-r * 0.24, 0, 0), white, Vector3(0, 0, 28))
+			"slogan", "name":
+				var words := String(d.get("name", "")).split(" ")
+				var text: String = SLOGANS[absi(hash(String(d.get("name", "")))) % SLOGANS.size()] if style == "slogan" else words[words.size() - 1].to_upper()
+				var tm := TextMesh.new()
+				tm.text = text
+				tm.depth = 0.008
+				tm.font_size = 48
+				tm.pixel_size = r * 0.012 * minf(1.0, 9.0 / maxf(text.length(), 1.0)) * (1.5 if style == "name" else 1.8)
+				var mi := MeshInstance3D.new()
+				mi.mesh = tm
+				mi.material_override = white
+				n.add_child(mi)
+			"lowvis":
+				var dull := K.mat(Color(0.28, 0.29, 0.27))
+				K.star(n, r * 0.7, Vector3.ZERO, Vector3.ZERO, dull)
 			"number":
 				_number(n, str(100 + absi(hash(String(d.get("name", "")))) % 900), r * 1.2, white)
+
+const SLOGANS := ["FORWARD!", "FOR VICTORY!", "NO WAY BACK", "KNOCK KNOCK", "HOME BY EASTER", "MIND THE PAINT"]
 
 const SEGMENTS := {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "gfabcd"}
 

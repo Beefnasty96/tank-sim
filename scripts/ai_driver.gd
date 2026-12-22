@@ -59,6 +59,9 @@ const STATIONS := {
 	"radio": [15.0, "hull", 0.35],       # bow MG sight
 }
 
+## A tank with nothing special about how easy it is to see or hear.
+const PLAIN := {"seen": 1.0, "still": 1.0, "noise": 1.0, "flash": 1.0, "duck": 0.0}
+
 func _init(t, e) -> void:
 	tank = t
 	enemy = e
@@ -334,10 +337,17 @@ func _update_spotting(delta: float) -> void:
 		# Easier to pick out when close, moving, or just after it fired (flash and dust).
 		var rate := 0.45 * pow(1500.0 / maxf(d, 150.0), 1.4)
 		var factor: float = STATIONS[seen_by][2]
+		# Paint, nets, a quiet engine or a flash hider change how much that helps.
+		var sig: Dictionary = enemy.data.get("signature", PLAIN)
+		rate *= float(sig["seen"])
 		if absf(enemy.speed) > 1.0:
-			rate *= 1.5
+			rate *= 1.0 + 0.5 * float(sig["noise"])
+		else:
+			rate *= float(sig["still"])
 		if Time.get_ticks_msec() * 0.001 - enemy.last_fire_time < 6.0:
-			rate *= 3.0
+			rate *= 1.0 + 2.0 * float(sig["flash"])
+		if d < 700.0:
+			rate *= 1.0 - float(sig["duck"])  # machine guns, grenades and lamps keep heads down
 		spot_level = minf(1.0, spot_level + rate * factor * _vis_frac * delta)
 		if spot_level >= 1.0:
 			spotted = true
@@ -354,6 +364,9 @@ func _update_spotting(delta: float) -> void:
 	# Nothing seen for a long while: a fresh rough report comes over the radio.
 	if not spotted and unseen_time > 25.0 and fmod(unseen_time, 25.0) < delta:
 		known_pos = enemy.global_position + Vector3(rng.randf_range(-200, 200), 0, rng.randf_range(-200, 200))
+	# Engines and tracks can be heard close by.
+	elif not spotted and absf(enemy.speed) > 1.0 and d < 260.0 * float(enemy.data.get("signature", PLAIN)["noise"]) and fmod(unseen_time, 4.0) < delta:
+		known_pos = enemy.global_position + Vector3(rng.randf_range(-40, 40), 0, rng.randf_range(-40, 40))
 	# A shell fired at us gives away roughly where it came from.
 	if not spotted and Time.get_ticks_msec() * 0.001 - enemy.last_fire_time < 0.25 and d < 2500.0:
 		known_pos = enemy.global_position + Vector3(rng.randf_range(-60, 60), 0, rng.randf_range(-60, 60))
@@ -391,6 +404,8 @@ func _crew_can_see() -> bool:
 			quality *= float(vision["open"] if tank.hatch_open else vision["closed"])
 		elif role == "gunner":
 			quality *= sight_spotting
+		else:
+			quality *= float(vision.get("others", 1.0))
 		var score := float(seen) / pts.size() * quality
 		if score > best:
 			best = score

@@ -28,11 +28,15 @@ static func slot_info(slot: String) -> Dictionary:
 			return s
 	return {}
 
+## The parts list a slot picks from. The three steel slots share one list.
+static func table(slot: String) -> String:
+	return "steel" if slot in ["steel_side", "steel_turret"] else slot
+
 static func ids(slot: String) -> Array:
-	return data()["parts"][slot].keys()
+	return data()["parts"][table(slot)].keys()
 
 static func part(slot: String, id: String) -> Dictionary:
-	return data()["parts"][slot].get(id, {})
+	return data()["parts"][table(slot)].get(id, {})
 
 static func picked(design: Dictionary, slot: String) -> Dictionary:
 	return part(slot, String(design.get(slot, "")))
@@ -53,6 +57,168 @@ static func part_count() -> int:
 	for s in data()["parts"]:
 		n += data()["parts"][s].size()
 	return n
+
+# ---------------------------------------------------------------- side effects of parts
+
+## Every part can carry "fx": what it does to the tank besides its own main numbers. Those in
+## FX multiply (1 = no change), those in FX_ADD add up. [text, better when higher (+1) or lower (-1)]
+const FX := {
+	"hp": ["engine power", 1], "accel": ["acceleration", 1], "top": ["top speed", 1], "turn": ["hull turn", 1],
+	"rev": ["reverse speed", 1], "cap": ["suspension load", 1], "ride": ["ride", 1], "sink": ["ground pressure", -1],
+	"traverse": ["turret turn", 1], "elev": ["gun elevation speed", 1], "reload": ["loading time", -1],
+	"aim": ["aiming error", -1], "disp": ["shot spread", -1], "shake": ["spread on the move", -1],
+	"vel": ["shell speed", 1], "pen": ["penetration", 1], "spot": ["gunner's spotting", 1],
+	"view": ["commander's view", 1], "closed": ["view with hatch shut", 1], "look": ["driver's and loader's view", 1],
+	"seen": ["seen by enemies", -1], "hide": ["seen when still", -1], "noise": ["noise", -1], "flash": ["gives itself away firing", -1],
+	"fire": ["fire risk", -1], "det": ["ammo explosion risk", -1], "spall": ["splinters inside", -1],
+	"fight": ["fire fighting", 1], "report": ["error of enemy reports", -1],
+}
+const FX_ADD := {
+	"protect": ["%+d%% crew protection", 100.0], "repair": ["%+d%% field repairs", 100.0], "dep": ["gun dips %+d°", 1.0],
+	"up": ["gun rises %+d°", 1.0], "bay": ["%+.1f m³ engine bay", 1.0], "duck": ["%+d%% keeps enemy heads down", 100.0],
+}
+
+## All side effects of a design put together.
+static func effects(design: Dictionary) -> Dictionary:
+	var out := {}
+	for k in FX:
+		out[k] = 1.0
+	for k in FX_ADD:
+		out[k] = 0.0
+	var parts: Dictionary = data()["parts"]
+	for slot in parts:
+		var fx: Dictionary = parts[slot].get(design.get(slot, ""), {}).get("fx", {})
+		for k in fx:
+			if FX.has(k):
+				out[k] *= float(fx[k])
+			else:
+				out[k] += float(fx[k])
+	return out
+
+static func fx_text(p: Dictionary) -> String:
+	var bits: Array = []
+	var fx: Dictionary = p.get("fx", {})
+	for k in fx:
+		if FX.has(k):
+			var pct := (float(fx[k]) - 1.0) * 100.0
+			bits.append(("%s %+d%%" if absf(pct) >= 1.0 and is_equal_approx(pct, roundf(pct)) else "%s %+.1f%%") % [FX[k][0], pct])
+		else:
+			bits.append(FX_ADD[k][0] % (float(fx[k]) * FX_ADD[k][1]))
+	return ", ".join(bits)
+
+# ---------------------------------------------------------------- shapes
+
+const SHAPE_SLOTS := ["glacis", "nose", "sides", "tail"]
+
+## The hull with its angle parts applied. The slope a plate can really get is limited by the
+## room the hull has: a long glacis must stop short of the turret, sides must leave a roof.
+static func hull_of(design: Dictionary) -> Dictionary:
+	var h := picked(design, "hull")
+	var gl := picked(design, "glacis")
+	var no := picked(design, "nose")
+	var si := picked(design, "sides")
+	var ta := picked(design, "tail")
+	var ro := float(picked(design, "roof").get("roof", 1.0))
+	var fl := float(picked(design, "floor").get("belly", 1.0))
+	var reshaped := gl.has("deg") or no.has("low") or no.has("nfrac") or si.has("side") or ta.has("tail")
+	if not reshaped and ro == 1.0 and fl == 1.0 and not no.has("lratio") and not si.has("sratio"):
+		return h
+	var was := h
+	h = h.duplicate()
+	h["roof_mm"] = float(h["roof_mm"]) * ro
+	h["floor_mm"] = float(h["floor_mm"]) * fl
+	if no.has("lratio"):
+		h["lower_ratio"] = float(no["lratio"])
+	if si.has("sratio"):
+		h["side_lower_ratio"] = float(h.get("side_lower_ratio", 1.0)) * float(si["sratio"])
+	if not reshaped:
+		return h
+	h.erase("detail")  # the photo-matched models only fit the real angles
+	var L := float(h["length"])
+	var H := float(h["height"])
+	if no.has("nfrac"):
+		h["nose_frac"] = float(no["nfrac"])
+	if no.has("low"):
+		h["lower_deg"] = _slope(float(no["low"]), H * float(h["nose_frac"]), L * 0.15)
+	if gl.has("deg"):
+		h.erase("pike_deg")
+		h.erase("front_step")
+		if gl.has("pike"):
+			h["pike_deg"] = float(gl["pike"])
+		if gl.has("step"):
+			h["front_step"] = float(gl["step"])
+	if gl.has("deg") or no.has("nfrac"):
+		var room := L * 0.5 + float(h["turret_z"]) - float(h["ring_mm"]) / 2000.0 * 0.85 - float(h.get("front_step", 0.0))
+		h["front_deg"] = _slope(float(gl.get("deg", h["front_deg"])), H * (1.0 - float(h["nose_frac"])), clampf(room, 0.25, L * 0.3))
+	if si.has("side"):
+		h["side_deg"] = _slope(float(si["side"]), H * (1.0 - float(h.get("sponson_frac", 0.45))), float(h["upper_width"]) * 0.15)
+	if ta.has("tail"):
+		h["rear_deg"] = _slope(float(ta["tail"]), H, L * 0.15)
+	# Sloped plates take room away from the people and machines behind them.
+	var dside := float(h["side_deg"]) - minf(float(was["side_deg"]), 35.0)
+	h["bay_m3"] = float(h["bay_m3"]) * clampf(1.0 - 0.006 * dside - 0.004 * (float(h["rear_deg"]) - float(was["rear_deg"])), 0.6, 1.25)
+	h["cramp"] = 0.0012 * (float(h["front_deg"]) - float(was["front_deg"])) + 0.002 * dside
+	return h
+
+## The turret with its angle, gun shield and roof parts applied.
+static func turret_of(design: Dictionary) -> Dictionary:
+	var t := picked(design, "turret")
+	var tf := picked(design, "tfront")
+	var ts := picked(design, "tside")
+	var ma := picked(design, "mantlet")
+	var ro := float(picked(design, "roof").get("roof", 1.0))
+	if ro == 1.0 and not tf.has("deg") and not ts.has("deg") and not ma.has("style"):
+		return t
+	var was := t
+	t = t.duplicate()
+	t["roof_mm"] = float(t["roof_mm"]) * ro
+	if ma.has("style"):
+		t["mantlet_ratio"] = float(ma["mratio"])
+		t["mantlet"] = ma["style"]
+		t["new_mantlet"] = true
+	if not tf.has("deg") and not ts.has("deg"):
+		return t
+	t.erase("detail")
+	if t["style"] == "dome":
+		t["style"] = "cast"
+		t["was_dome"] = true
+	var th := float(t["height"])
+	if tf.has("deg"):
+		# A steeper front makes the turret nose a little longer.
+		var want := th * tan(deg_to_rad(float(tf["deg"])))
+		t["len_front"] = clampf(want / 0.5, float(t["len_front"]), float(t["len_front"]) + 0.55)
+		t["front_deg"] = _slope(float(tf["deg"]), th, float(t["len_front"]) * 0.5)
+	if ts.has("deg"):
+		t["side_deg"] = _slope(float(ts["deg"]), th, minf(float(t["front_width"]), float(t["rear_width"])) * 0.5 * 0.45)
+	t["cramp"] = 0.0012 * (float(t["front_deg"]) - float(was["front_deg"])) + 0.0025 * (float(t["side_deg"]) - float(was["side_deg"]))
+	return t
+
+## The steepest slope up to `deg` that fits when a plate `rise` high may lean in by `room`.
+static func _slope(deg: float, rise: float, room: float) -> float:
+	return roundf(minf(deg, rad_to_deg(atan(room / maxf(rise, 0.05)))))
+
+## The gun with its barrel and muzzle parts applied.
+static func gun_of(design: Dictionary) -> Dictionary:
+	var g := picked(design, "gun")
+	var len := float(picked(design, "barrel").get("len", 1.0))
+	var brake: String = picked(design, "muzzle").get("brake", "")
+	if len == 1.0 and brake == "":
+		return g
+	g = g.duplicate()
+	g["barrel_cal"] = float(g["barrel_cal"]) * len
+	if brake != "":
+		g["brake"] = "none" if brake == "evac" else ("double" if brake == "combo" else brake)
+		g["evac"] = brake in ["evac", "combo"]
+		g["changed"] = true
+	elif len != 1.0:
+		g["changed"] = true
+	return g
+
+static func bay_of(design: Dictionary) -> float:
+	var bay := float(hull_of(design)["bay_m3"])
+	for s in ["cooling", "floor"]:
+		bay += float(picked(design, s).get("fx", {}).get("bay", 0.0))
+	return maxf(bay, 1.0)
 
 # ---------------------------------------------------------------- fitting parts together
 
@@ -76,7 +242,7 @@ static func why_not(design: Dictionary, slot: String, id: String) -> String:
 			if float(p["bulk"]) > float(t["gun_max"]):
 				return "too big for this turret"
 		"engine", "transmission":
-			var bay := float(picked(design, "hull")["bay_m3"])
+			var bay := bay_of(design)
 			var need := _bay_need(design, slot, id)
 			if need > bay + 0.001:
 				return "needs %.1f m³ of engine bay, this hull has %.1f" % [need, bay]
@@ -97,14 +263,15 @@ static func repair(design: Dictionary, keep := "") -> Array:
 	for s in slots():
 		var id: String = s["id"]
 		if s["kind"] == "part" and part(id, String(design.get(id, ""))).is_empty():
-			design[id] = ids(id)[0]
+			# Tanks saved before a slot existed: plain standard part, or the steel the hull is made of.
+			design[id] = design["steel"] if table(id) == "steel" and id != "steel" else ids(id)[0]
 	if why_not(design, "turret", design["turret"]) != "":
 		var ring := float(picked(design, "hull")["ring_mm"])
 		_swap(design, "turret", "ring_mm", ring, notes)
 	if why_not(design, "gun", design["gun"]) != "":
 		_swap(design, "gun", "bulk", float(picked(design, "turret")["gun_max"]), notes)
 	if why_not(design, "engine", design["engine"]) != "":
-		var bay := float(picked(design, "hull")["bay_m3"])
+		var bay := bay_of(design)
 		# Try another gearbox before giving up power, unless the gearbox was the choice.
 		if keep != "transmission" and float(picked(design, "engine")["vol_m3"]) <= bay:
 			_swap(design, "transmission", "max_hp", 1e9, notes)
@@ -116,6 +283,8 @@ static func repair(design: Dictionary, keep := "") -> Array:
 				design["transmission"] = "wilson_l"
 				notes.append("Transmission: " + part("transmission", "wilson_l")["name"])
 			_swap(design, "engine", "hp", 1e9, notes)
+			if why_not(design, "engine", design["engine"]) != "":
+				design["engine"] = "saurer"
 	if why_not(design, "loading", design["loading"]) != "":
 		design["loading"] = "plain"
 		notes.append("Loading gear: " + part("loading", "plain")["name"])
@@ -140,21 +309,28 @@ static func _swap(design: Dictionary, slot: String, key: String, limit: float, n
 
 # ---------------------------------------------------------------- design -> tank data
 
+## Parts whose weight assemble() counts by name.
+const WEIGHED := ["hull", "turret", "gun", "engine", "transmission", "suspension", "tracks", "traverse", "cupola", "stabilizer", "loading", "stowage", "fuel"]
+
+## Which of the three steels a plate is made of.
+static func steel_area(zone: String) -> String:
+	if zone.begins_with("turret") or zone == "mantlet":
+		return "turret"
+	return "front" if zone.begins_with("hull_front") else "side"
+
 const ZONES_HULL := ["hull_front_upper", "hull_front_lower", "hull_side_upper", "hull_side_lower", "hull_rear", "hull_roof"]
 
 ## Works out the whole tank. Never fails: an overweight tank just comes out slow, and
 ## stats.problems says why it can't be fielded.
 static func assemble(design: Dictionary) -> Dictionary:
-	var h := picked(design, "hull")
-	var t := picked(design, "turret")
-	var g := picked(design, "gun")
+	var fx := effects(design)
+	var h := hull_of(design)
+	var t := turret_of(design)
+	var g := gun_of(design)
 	var e := picked(design, "engine")
 	var tr := picked(design, "transmission")
 	var su := picked(design, "suspension")
 	var tk := picked(design, "tracks")
-	var st := picked(design, "steel")
-	var hadd := picked(design, "hull_addon")
-	var tadd := picked(design, "turret_addon")
 	var cup := picked(design, "cupola")
 	var sight := picked(design, "sight")
 	var stow := picked(design, "stowage")
@@ -162,6 +338,7 @@ static func assemble(design: Dictionary) -> Dictionary:
 	var stab := picked(design, "stabilizer")
 	var load := picked(design, "loading")
 	var drive := picked(design, "traverse")
+	var steels := {"front": picked(design, "steel"), "side": picked(design, "steel_side"), "turret": picked(design, "steel_turret")}
 
 	# ---- armor
 	var fr := float(design["armor_front"])
@@ -184,15 +361,34 @@ static func assemble(design: Dictionary) -> Dictionary:
 		"turret_rear": [turret_rear, t["rear_deg"]],
 		"turret_roof": [t["roof_mm"], 90],
 	}
-	var q := float(st["quality"])
+	# Millimetres added by plates, skirts and gear hung on the outside.
+	var add := {}
+	var heat := {}
+	for slot in ["hull_addon", "turret_addon"]:
+		var p := picked(design, slot)
+		for z in p["add_mm"]:
+			add[z] = float(add.get(z, 0.0)) + float(p["add_mm"][z])
+		for z in p["heat_mm"]:
+			heat[z] = float(heat.get(z, 0.0)) + float(p["heat_mm"][z])
+	for slot in ["skirts", "kit", "paint"]:
+		var p := picked(design, slot)
+		for z in ["hull_side_upper", "hull_side_lower"]:
+			if not (z == "hull_side_upper" and p.get("style", "") == "half"):
+				add[z] = float(add.get(z, 0.0)) + float(p.get("add_s", 0.0))
+			heat[z] = float(heat.get(z, 0.0)) + float(p.get("heat_s", 0.0))
+		add["hull_front_lower"] = float(add.get("hull_front_lower", 0.0)) + float(p.get("add_l", 0.0))
 	var armor := {}
 	for z in bare:
-		var add := float(hadd["add_mm"].get(z, 0.0)) + float(tadd["add_mm"].get(z, 0.0))
-		var heat := float(hadd["heat_mm"].get(z, 0.0)) + float(tadd["heat_mm"].get(z, 0.0))
-		armor[z] = {"thickness_mm": snappedf(float(bare[z][0]) * q + add, 0.5), "angle_deg": bare[z][1],
-			"plate_mm": float(bare[z][0])}
-		if heat > 0.0:
-			armor[z]["heat_mm"] = heat
+		var st: Dictionary = steels[steel_area(z)]
+		armor[z] = {"thickness_mm": snappedf(float(bare[z][0]) * float(st["quality"]) + float(add.get(z, 0.0)), 0.5), "angle_deg": bare[z][1],
+			"plate_mm": float(bare[z][0]), "spall": float(st["spall"])}
+		if float(heat.get(z, 0.0)) > 0.0:
+			armor[z]["heat_mm"] = heat[z]
+		if st.has("vs"):
+			armor[z]["vs"] = st["vs"]
+		for k in ["under", "over"]:
+			if st.has(k):
+				armor[z][k] = st[k]
 
 	# ---- model dimensions (what tank.gd builds its plates from)
 	var model := _model(design, h, t, g, cup, stow, fuel, tr, tk)
@@ -200,46 +396,69 @@ static func assemble(design: Dictionary) -> Dictionary:
 	# ---- weight, from plate areas
 	var ar := plate_areas(model, armor)
 	var hull_armor := 0.0
-	for z in ZONES_HULL:
-		hull_armor += ar[z] * float(bare[z][0])
-	hull_armor += ar["floor"] * float(h["floor_mm"]) + ar["sponson_floor"] * 10.0
+	var price := 0.0  # tonnes of armor, counting what each steel costs and what its slope is worth
+	var was_h := picked(design, "hull")
+	var was_t := picked(design, "turret")
+	var drawn := {"hull_front_upper": was_h["front_deg"], "hull_front_lower": was_h["lower_deg"], "hull_side_upper": was_h["side_deg"],
+		"hull_rear": was_h["rear_deg"], "turret_front": was_t["front_deg"], "turret_side": was_t["side_deg"]}
 	var turret_armor := 0.0
-	for z in ["turret_front", "turret_side", "turret_rear", "turret_roof", "mantlet"]:
-		turret_armor += ar[z] * float(bare[z][0])
-	hull_armor *= STEEL_T_M3 / 1000.0
-	turret_armor *= STEEL_T_M3 / 1000.0 * (0.8 if t["style"] == "dome" else 1.0)  # curved plates cover the same space with less steel
+	var curved := 0.8 if t["style"] == "dome" or t.has("was_dome") else 1.0  # curved plates cover the same space with less steel
+	for z in bare:
+		var st: Dictionary = steels[steel_area(z)]
+		var tonnes: float = ar[z] * float(bare[z][0]) * STEEL_T_M3 / 1000.0 * float(st.get("dens", 1.0))
+		if z in ZONES_HULL:
+			hull_armor += tonnes
+		else:
+			tonnes *= curved
+			turret_armor += tonnes
+		var worth := 1.0
+		if drawn.has(z):
+			worth = cos(deg_to_rad(minf(drawn[z], 75.0))) / cos(deg_to_rad(minf(float(bare[z][1]), 75.0)))
+		price += tonnes / float(st.get("dens", 1.0)) * float(st["cost"]) * worth
+	var belly: float = (ar["floor"] * float(h["floor_mm"]) + ar["sponson_floor"] * 10.0) * STEEL_T_M3 / 1000.0
+	hull_armor += belly
+	price += belly
 	var track_t := 2.0 * 2.3 * float(h["length"]) * float(tk["width_m"]) * float(tk["kg_m2"]) / 1000.0
 	var ammo_t := 0.25 + 0.011 * float(g["caliber_mm"])
+	# Small parts: whatever has a weight of its own and is not counted by name below.
+	var small := {"Gun": 0.0, "Engine": 0.0, "Drive": 0.0, "Armor": 0.0, "": 0.0}
+	var on_turret := 0.0
+	for s in slots():
+		if s["kind"] == "part" and not (s["id"] in WEIGHED):
+			var kg := float(picked(design, s["id"]).get("mass_t", 0.0))
+			small[s["tab"] if small.has(s["tab"]) else ""] += kg
+			if s.get("rides", "") == "turret":
+				on_turret += kg
 	var parts_t := {
 		"Hull armor": hull_armor,
 		"Turret armor": turret_armor,
-		"Gun and ammunition": float(g["mass_t"]) + ammo_t + float(stow["mass_t"]) + float(load["mass_t"]) + float(stab["mass_t"]),
-		"Engine and drive": float(e["mass_t"]) * 1.35 + float(tr["mass_t"]) + float(fuel["mass_t"]) + (0.25 if tr["layout"] == "front" else 0.0),
-		"Suspension and tracks": float(su["mass_t"]) + track_t,
-		"Add-on armor": float(hadd["mass_t"]) + float(tadd["mass_t"]),
+		"Gun and ammunition": float(g["mass_t"]) + ammo_t + float(stow["mass_t"]) + float(load["mass_t"]) + float(stab["mass_t"]) + small["Gun"],
+		"Engine and drive": float(e["mass_t"]) * 1.35 + float(tr["mass_t"]) + float(fuel["mass_t"]) + (0.25 if tr["layout"] == "front" else 0.0) + small["Engine"],
+		"Suspension and tracks": float(su["mass_t"]) + track_t + small["Drive"],
+		"Add-on armor": small["Armor"],
 	}
 	# Hull framing, final drives, hatches, seats, crew, tools: grows with the hull.
 	parts_t["Structure, crew and gear"] = 0.4 + float(h.get("frame", 1.0)) * 0.0105 * pow(float(h["length"]) * float(h["width"]), 2.0) + 0.035 * (hull_armor + turret_armor) \
-		+ float(cup["mass_t"]) + float(drive["mass_t"]) + float(picked(design, "radio")["mass_t"]) \
-		+ float(picked(design, "firekit")["mass_t"]) + float(picked(design, "kit")["mass_t"])
+		+ float(cup["mass_t"]) + float(drive["mass_t"]) + small[""]
 	var mass := 0.0
 	for k in parts_t:
 		mass += parts_t[k]
 
 	# ---- mobility
-	var hp := minf(float(e["hp"]), float(tr["max_hp"]))
+	var hp := roundf(minf(float(e["hp"]) * fx["hp"], float(tr["max_hp"])))
 	var hpt := hp / mass
-	var load_ratio := mass / float(su["capacity_t"])
+	var capacity: float = float(su["capacity_t"]) * fx["cap"]
+	var load_ratio := mass / capacity
 	var over := clampf((load_ratio - 1.0) / (OVERLOAD_LIMIT - 1.0), 0.0, 1.0)
 	var contact := 0.62 * float(h["length"])
-	var pressure := mass / (2.0 * float(tk["width_m"]) * contact) / 10.0  # kg/cm2
+	var pressure: float = mass / (2.0 * float(tk["width_m"]) * contact) / 10.0 * fx["sink"]  # kg/cm2
 	var soft := clampf(1.0 - 0.16 * maxf(0.0, pressure - 0.95), 0.7, 1.0)
 	var slow := (1.0 - 0.5 * over) * soft
-	var top := minf(3.25 * hpt, minf(float(tr["top_speed_kmh"]), float(su["top_speed_kmh"]))) * slow
-	var hull_turn := 28.0 * float(tr["turn"]) * float(su["turn"]) * float(tk["grip"]) \
+	var top := minf(3.25 * hpt, minf(float(tr["top_speed_kmh"]), float(su["top_speed_kmh"]))) * slow * float(fx["top"])
+	var hull_turn := 28.0 * float(tr["turn"]) * float(su["turn"]) * float(tk["grip"]) * float(fx["turn"]) \
 		* pow(clampf(hpt / 14.0, 0.4, 1.7), 0.4) * pow(35.0 / maxf(mass, 12.0), 0.25) * slow
-	var turret_t: float = turret_armor + float(g["mass_t"]) + float(tadd["mass_t"]) + float(cup["mass_t"]) + 0.6
-	var traverse := minf(float(drive["deg_s"]) * pow(7.0 / turret_t, 0.55), float(drive["max_deg_s"]))
+	var turret_t: float = maxf(turret_armor + float(g["mass_t"]) + on_turret + float(cup["mass_t"]) + 0.6, 0.8)
+	var traverse: float = minf(float(drive["deg_s"]) * pow(7.0 / turret_t, 0.55), float(drive["max_deg_s"])) * fx["traverse"]
 
 	# ---- gun handling
 	var crew_n := int(t["crew"])
@@ -253,14 +472,21 @@ static func assemble(design: Dictionary) -> Dictionary:
 		reload *= float(load["reload"]) if big else lerpf(float(load["reload"]), 1.0, 0.6)
 		if int(t.get("loaders", 1)) > 1 and float(g["caliber_mm"]) >= 100.0:
 			reload *= 0.82
-	reload *= float(stow["reload"])
+	reload *= float(stow["reload"]) * float(fx["reload"]) * clampf(1.0 + float(h.get("cramp", 0.0)) + float(t.get("cramp", 0.0)), 0.88, 1.2)
 	reload = snappedf(maxf(reload, 2.0), 0.1)
 	var elev: Array = t["elevation_deg"].duplicate()
 	elev[0] = float(elev[0]) * (1.0 - 0.3 * cramped)  # a big breech hits the roof sooner
+	elev[0] = maxf(float(elev[0]) - fx["dep"], -20.0)
+	elev[1] = maxf(float(elev[1]) + fx["up"], 8.0)
+	var shells: Array = []
+	for a in g["ammo"]:
+		shells.append(TankDB.tuned(a, fx["vel"], fx["pen"]))
+	var kit := picked(design, "crewkit")
 
 	var out := {
 		"name": String(design.get("name", "Custom tank")),
-		"nation": {"us": "USA", "su": "USSR", "de": "Germany"}.get(design["crewkit"], "USA"),
+		"nation": kit["nation"],
+		"crew_look": {"look": {"us": "USA", "su": "USSR", "de": "Germany"}[kit["look"]], "tint": kit.get("tint", "")},
 		"year": _newest_year(design),
 		"mass_t": snappedf(mass, 0.1),
 		"engine_hp": hp,
@@ -269,25 +495,33 @@ static func assemble(design: Dictionary) -> Dictionary:
 		"hull_traverse_deg_s": snappedf(hull_turn, 0.1),
 		"crew": 5,
 		"armor": armor,
-		"gun": {"name": g["name"], "caliber_mm": g["caliber_mm"], "reload_s": reload, "elevation_deg": elev, "ammo": g["ammo"]},
+		"gun": {"name": g["name"], "caliber_mm": g["caliber_mm"], "reload_s": reload, "elevation_deg": elev, "ammo": shells},
 		"model": model,
 		"ammo_fire_chance": 0.1,
 		"design": design.duplicate(),
 		# Equipment effects read by tank.gd, ai_driver.gd, damage_model.gd and main.gd.
-		"sight": {"low_fov": sight["low_fov"], "high_fov": sight["high_fov"], "error": float(sight["error"]) * (1.25 if crew_n == 1 else 1.0),
-			"spotting": sight["spotting"]},
-		"vision": {"open": float(cup["vision"]) * {1: 0.6, 2: 0.8}.get(crew_n, 1.0), "closed": float(cup["closed_vision"]) * {1: 0.6, 2: 0.8}.get(crew_n, 1.0)},
-		"move_spread_mrad": snappedf(10.0 * (1.0 - float(stab["hold"])) / float(su["ride"]), 0.1),
+		"sight": {"low_fov": sight["low_fov"], "high_fov": sight["high_fov"], "error": float(sight["error"]) * (1.25 if crew_n == 1 else 1.0) * fx["aim"],
+			"spotting": float(sight["spotting"]) * fx["spot"]},
+		"vision": {"open": float(cup["vision"]) * {1: 0.6, 2: 0.8}.get(crew_n, 1.0) * fx["view"],
+			"closed": float(cup["closed_vision"]) * {1: 0.6, 2: 0.8}.get(crew_n, 1.0) * fx["closed"], "others": fx["look"]},
+		"spread_mrad": snappedf(0.2 * fx["disp"], 0.01),
+		"move_spread_mrad": snappedf(10.0 * (1.0 - float(stab["hold"])) / (float(su["ride"]) * fx["ride"]) * fx["shake"], 0.1),
 		"fire_speed_ms": 8.0 if float(stab["hold"]) >= 0.7 else (5.0 if float(stab["hold"]) >= 0.5 else 1.0),
-		"reverse": tr["reverse"],
-		"report_error_m": picked(design, "radio")["report_m"],
-		"fire_fighting": picked(design, "firekit")["fight"],
-		"fire_factor": float(fuel["fire"]) * (0.55 if e["fuel"] == "diesel" else 1.0),
-		"detonation_factor": stow["det"],
-		"spall_factor": st["spall"],
+		"accel": fx["accel"],
+		"elevation_speed": 5.0 * fx["elev"],
+		"reverse": minf(float(tr["reverse"]) * fx["rev"], 1.0),
+		"report_error_m": float(picked(design, "radio")["report_m"]) * fx["report"],
+		"fire_fighting": float(picked(design, "firekit")["fight"]) * fx["fight"],
+		"fire_factor": float(fuel["fire"]) * (0.55 if e["fuel"] == "diesel" else 1.0) * fx["fire"],
+		"detonation_factor": float(stow["det"]) * fx["det"],
+		"spall_factor": fx["spall"],
+		"crew_protection": clampf(fx["protect"], -0.1, 0.6),
+		"field_repair": maxf(fx["repair"], 0.0),
+		# How easily this tank is picked out: always, standing still, moving, and just after firing.
+		"signature": {"seen": fx["seen"], "still": fx["hide"], "noise": fx["noise"], "flash": fx["flash"], "duck": clampf(fx["duck"], 0.0, 0.4)},
 	}
 	out["interior"] = _interior(h, t, g, cup, tr, stow, out)
-	out["stats"] = _stats(design, out, parts_t, load_ratio, pressure, float(su["capacity_t"]), hull_armor + turret_armor)
+	out["stats"] = _stats(design, out, parts_t, load_ratio, pressure, capacity, price)
 	return out
 
 static func _newest_year(design: Dictionary) -> int:
@@ -324,7 +558,7 @@ static func plate_areas(m: Dictionary, armor: Dictionary) -> Dictionary:
 		"hull_roof": (W - inset * 2.0) * maxf(L - du - dr, 1.0) * 0.8,  # minus the turret ring and grilles
 		"floor": WL * (L - dl),
 		"sponson_floor": (W - WL) * side_len,
-		"turret_front": float(m["turret_front_width"]) * th * 0.8 / maxf(cos(deg_to_rad(float(armor["turret_front"]["angle_deg"]))), 0.6),
+		"turret_front": float(m["turret_front_width"]) * th * 0.8 / maxf(cos(deg_to_rad(float(armor["turret_front"]["angle_deg"]))), 0.5),
 		"mantlet": 0.42 * tw * 0.72 * th * 0.8,
 		"turret_side": 2.0 * tl * 0.85 * th,
 		"turret_rear": tw * 0.85 * th,
@@ -384,7 +618,7 @@ static func turret_rings(t: Dictionary, inner := false) -> Array:
 		var y: float = s[0] * h
 		var ex: float = s[1]
 		var ix := minf(y * ts, hf * 0.45) + ex
-		out.append([y, [maxf(hf - ix, 0.2), maxf(hr - ix, 0.2), maxf(lf - minf(y * tf, lf * 0.45) - ex, 0.25),
+		out.append([y, [maxf(hf - ix, 0.2), maxf(hr - ix, 0.2), maxf(lf - minf(y * tf, lf * 0.5) - ex, 0.25),
 			maxf(lr - minf(y * tr, lr * 0.4) - ex, 0.3), p, pf]])
 	return out
 
@@ -457,6 +691,7 @@ static func _model(design: Dictionary, h: Dictionary, t: Dictionary, g: Dictiona
 		"loader_eye": [lx, top_at(t, lx, -0.3) + 0.1, -0.3],
 		"firewall": fire_z, "engine_box": [fire_z + 0.1 + eng_len * 0.5, eng_len],
 		"driver_eye": [-dx, roof + 0.14, -L * 0.5 + du + 0.12],
+		"turret_lean": [lf * 0.5, minf(float(t["front_width"]), float(t["rear_width"])) * 0.3],
 		"gun_pivot": [th * 0.5, -lf + minf(tan(deg_to_rad(float(t["front_deg"]))) * th * 0.4, lf * 0.3)],
 	}
 	if h.has("pike_deg"):
@@ -517,7 +752,7 @@ static func _stats(design: Dictionary, d: Dictionary, parts_t: Dictionary, load_
 	var warnings: Array = []
 	if load_ratio > 1.0 and load_ratio <= OVERLOAD_LIMIT:
 		warnings.append("Overloaded suspension: slower")
-	if float(picked(design, "engine")["hp"]) > float(picked(design, "transmission")["max_hp"]):
+	if float(d["engine_hp"]) >= float(picked(design, "transmission")["max_hp"]) and float(picked(design, "engine")["hp"]) > float(d["engine_hp"]):
 		warnings.append("Gearbox only takes %d hp" % picked(design, "transmission")["max_hp"])
 	if pressure > 1.25:
 		warnings.append("Narrow tracks: sinks in soft ground")
@@ -525,11 +760,17 @@ static func _stats(design: Dictionary, d: Dictionary, parts_t: Dictionary, load_
 		warnings.append("Underpowered")
 	# Points: what the tank is worth. The enemy designs to the same number.
 	var gun_pts := pow(maxf(pen * 0.75 + best * 0.25, 20.0) / 10.0, 1.6) * pow(8.0 / float(d["gun"]["reload_s"]), 0.6)
-	gun_pts *= 1.0 + 0.12 * (1.0 - float(d["sight"]["error"])) + 0.1 * float(picked(design, "stabilizer")["hold"])
-	var armor_pts := armor_t * 6.0 * float(picked(design, "steel")["cost"]) + float(parts_t["Add-on armor"]) * 5.0
-	var drive_pts := float(d["engine_hp"]) * 0.08 + float(d["top_speed_kmh"]) * 0.6 + float(d["turret_traverse_deg_s"]) * 0.6
-	var kit_pts := 10.0 * float(d["vision"]["open"]) + 8.0 * float(d["vision"]["closed"]) + 4.0 * float(d["fire_fighting"]) \
-		+ 12.0 * (1.1 - float(d["detonation_factor"])) + (430.0 - float(d["report_error_m"])) * 0.03
+	gun_pts *= 1.0 + 0.2 * (1.0 - float(d["sight"]["error"])) + 0.1 * float(picked(design, "stabilizer")["hold"]) + 0.05 * (1.0 - float(d["spread_mrad"]) / 0.2) \
+		+ 0.08 * (1.0 - float(d["move_spread_mrad"]) / 10.0)
+	var armor_pts := armor_t * 6.0 + float(parts_t["Add-on armor"]) * 5.0 + 0.04 * (float(a["hull_side_upper"].get("heat_mm", 0.0)) + float(a["hull_front_upper"].get("heat_mm", 0.0)))
+	var drive_pts := float(d["engine_hp"]) * 0.08 + float(d["top_speed_kmh"]) * 0.6 + float(d["turret_traverse_deg_s"]) * 0.6 \
+		+ 14.0 * (float(d["accel"]) - 1.0) + 0.25 * (float(d["hull_traverse_deg_s"]) - 28.0) + 8.0 * (float(d["reverse"]) - 0.22)
+	var sg: Dictionary = d["signature"]
+	var hidden := 40.0 * (1.0 - float(sg["seen"])) + 22.0 * (1.0 - float(sg["still"])) + 8.0 * (1.0 - float(sg["noise"])) + 8.0 * (1.0 - float(sg["flash"])) + 25.0 * float(sg["duck"])
+	var kit_pts := 10.0 * float(d["vision"]["open"]) + 8.0 * float(d["vision"]["closed"]) + 5.0 * (float(d["vision"]["others"]) - 1.0) + 10.0 * (float(d["sight"]["spotting"]) - 1.0) \
+		+ 4.0 * float(d["fire_fighting"]) + 12.0 * (1.1 - float(d["detonation_factor"])) + 8.0 * (1.0 - float(d["fire_factor"])) + (430.0 - float(d["report_error_m"])) * 0.03 \
+		+ hidden + 45.0 * float(d["crew_protection"]) + 14.0 * (1.0 - float(d["spall_factor"])) + 7.0 * minf(float(d["field_repair"]), 2.0)
+	kit_pts = maxf(kit_pts, 2.0)
 	return {
 		"weights": parts_t, "load_ratio": load_ratio, "capacity_t": capacity, "pressure": pressure,
 		"hp_per_t": float(d["engine_hp"]) / float(d["mass_t"]), "pen_500": pen, "pen_best": best,
@@ -540,9 +781,33 @@ static func _stats(design: Dictionary, d: Dictionary, parts_t: Dictionary, load_
 		"class": weight_class(float(d["mass_t"])),
 	}
 
-## The numbers that matter for choosing this part, in one short line.
-static func describe(slot: String, id: String) -> String:
+## The numbers that matter for choosing this part, in one short text. `design` shows what an
+## angle really comes to on that tank.
+static func describe(slot: String, id: String, design := {}) -> String:
 	var p := part(slot, id)
+	var bits: Array = []
+	var main := _describe_main(slot, p, design)
+	if main != "":
+		bits.append(main)
+	var fx := fx_text(p)
+	if fx != "":
+		bits.append(fx)
+	if float(p.get("add_s", 0.0)) > 0.0 or float(p.get("heat_s", 0.0)) > 0.0:
+		bits.append("sides +%d mm, +%d vs HEAT" % [p.get("add_s", 0), float(p.get("heat_s", 0)) + float(p.get("add_s", 0))])
+	if p.has("add_l"):
+		bits.append("lower front +%d mm" % p["add_l"])
+	var kg := float(p.get("mass_t", 0.0)) * 1000.0
+	if absf(kg) >= 1.0 and not (slot in ["gun", "engine", "transmission"]):
+		bits.append(("%+d kg" % roundi(kg)) if absf(kg) < 1000.0 else "%.1f t" % (kg / 1000.0))
+	return ", ".join(bits) if not bits.is_empty() else "standard"
+
+static func _angle_text(design: Dictionary, wanted: float, real: float) -> String:
+	return "%d°" % wanted if design.is_empty() or absf(wanted - real) < 1.0 else "%d° wanted, %d° is all that fits" % [wanted, real]
+
+static func _describe_main(slot: String, p: Dictionary, design: Dictionary) -> String:
+	var d := design.duplicate()
+	if not d.is_empty() and p.has("name") and slot in ["glacis", "nose", "sides", "tail", "tfront", "tside"]:
+		d[slot] = data()["parts"][slot].find_key(p)
 	match slot:
 		"hull":
 			return "ring %d mm, bay %.1f m³, front %d-%d mm at %d°" % [p["ring_mm"], p["bay_m3"], p["front_mm"][0], p["front_mm"][2], p["front_deg"]]
@@ -557,15 +822,15 @@ static func describe(slot: String, id: String) -> String:
 		"engine":
 			return "%d hp %s, %.1f t, %.1f m³" % [p["hp"], p["fuel"], p["mass_t"], p["vol_m3"]]
 		"transmission":
-			return "takes %d hp, %d km/h, turning x%.2f, %.1f m³, drive at the %s" % [p["max_hp"], p["top_speed_kmh"], p["turn"], p["vol_m3"], p["layout"]]
+			return "takes %d hp, %d km/h, turning x%.2f, %.1f t, %.1f m³, drive at the %s" % [p["max_hp"], p["top_speed_kmh"], p["turn"], p["mass_t"], p["vol_m3"], p["layout"]]
 		"suspension":
 			return "carries %d t, up to %d km/h, ride x%.2f" % [p["capacity_t"], p["top_speed_kmh"], p["ride"]]
 		"tracks":
-			return "%d mm wide, grip x%.2f" % [float(p["width_m"]) * 1000.0, p["grip"]]
+			return "%d mm wide, grip x%.2f, %d kg per m²" % [float(p["width_m"]) * 1000.0, p["grip"], p["kg_m2"]]
 		"traverse":
-			return "%d°/s with a 7 t turret" % p["deg_s"]
+			return "%d°/s with a 7 t turret, %d°/s at most" % [p["deg_s"], p["max_deg_s"]]
 		"sight":
-			return "aim error x%.2f, spotting x%.2f" % [p["error"], p["spotting"]]
+			return "aim error x%.2f, spotting x%.2f, zoom to %.1f°" % [p["error"], p["spotting"], p["high_fov"]]
 		"stabilizer":
 			return "takes out %d%% of the shake on the move" % (float(p["hold"]) * 100.0)
 		"loading":
@@ -580,8 +845,8 @@ static func describe(slot: String, id: String) -> String:
 			return "enemy reports within %d m" % p["report_m"]
 		"firekit":
 			return "fire fighting x%.1f" % p["fight"]
-		"steel":
-			return "strength x%.2f, splinters x%.2f, price x%.2f" % [p["quality"], p["spall"], p["cost"]]
+		"steel", "steel_side", "steel_turret":
+			return steel_text(p)
 		"hull_addon", "turret_addon":
 			var bits: Array = []
 			for z in p["add_mm"]:
@@ -590,9 +855,57 @@ static func describe(slot: String, id: String) -> String:
 				if not p["add_mm"].has(z):
 					bits.append("%s +%d vs HEAT" % [z.trim_prefix("hull_").trim_prefix("turret_").replace("_", " "), p["heat_mm"][z]])
 			return ", ".join(bits) + (" mm" if not bits.is_empty() else "nothing added")
-		"kit":
-			return "%d kg" % (float(p["mass_t"]) * 1000.0)
+		"glacis":
+			if not p.has("deg"):
+				return "" if d.is_empty() else "%d°" % picked(d, "hull")["front_deg"]
+			return _angle_text(d, p["deg"], 0.0 if d.is_empty() else float(hull_of(d)["front_deg"])) + (" swept back %d°" % p["pike"] if p.has("pike") else "")
+		"nose":
+			var bits: Array = []
+			if p.has("low"):
+				bits.append(_angle_text(d, p["low"], 0.0 if d.is_empty() else float(hull_of(d)["lower_deg"])))
+			if p.has("nfrac"):
+				bits.append("%d%% of the front is lower plate" % (float(p["nfrac"]) * 100.0))
+			if p.has("lratio"):
+				bits.append("%d%% as thick as the front plate" % (float(p["lratio"]) * 100.0))
+			return ", ".join(bits)
+		"sides":
+			if p.has("sratio"):
+				return "lower sides %+d%% thickness" % ((float(p["sratio"]) - 1.0) * 100.0)
+			if p.has("side"):
+				return _angle_text(d, p["side"], 0.0 if d.is_empty() else float(hull_of(d)["side_deg"])) + ("" if d.is_empty() else ", engine bay %.1f m³" % bay_of(d))
+		"tail":
+			if p.has("tail"):
+				return _angle_text(d, p["tail"], 0.0 if d.is_empty() else float(hull_of(d)["rear_deg"])) + ("" if d.is_empty() else ", engine bay %.1f m³" % bay_of(d))
+		"tfront", "tside":
+			if p.has("deg"):
+				return _angle_text(d, p["deg"], 0.0 if d.is_empty() else float(turret_of(d)["front_deg" if slot == "tfront" else "side_deg"]))
+		"mantlet":
+			if p.has("mratio"):
+				return "%d%% as thick as the turret front" % (float(p["mratio"]) * 100.0)
+		"roof":
+			if float(p["roof"]) != 1.0:
+				return "roof plates %+d%%" % ((float(p["roof"]) - 1.0) * 100.0)
+		"floor":
+			if float(p["belly"]) != 1.0:
+				return "belly plate %+d%%" % ((float(p["belly"]) - 1.0) * 100.0)
+		"barrel":
+			if float(p.get("len", 1.0)) != 1.0:
+				return "%+d%% length" % ((float(p["len"]) - 1.0) * 100.0)
 	return ""
+
+const SHELL_NAMES := {"AP": "plain shot", "APHE": "uncapped shells", "APCBC": "capped shells", "APCR": "tungsten", "APDS": "sabot", "HEAT": "HEAT"}
+
+static func steel_text(p: Dictionary) -> String:
+	var bits: Array = ["strength x%.2f" % p["quality"], "splinters x%.2f" % p["spall"], "price x%.2f" % p["cost"]]
+	if p.has("dens"):
+		bits.append("weight x%.2f" % p["dens"])
+	for k in p.get("vs", {}):
+		bits.append("%s %+d%%" % [SHELL_NAMES[k], roundi((float(p["vs"][k]) - 1.0) * 100.0)])
+	if p.has("under"):
+		bits.append("small shells %+d%%" % roundi((float(p["under"]) - 1.0) * 100.0))
+	if p.has("over"):
+		bits.append("big shells %+d%%" % roundi((float(p["over"]) - 1.0) * 100.0))
+	return ", ".join(bits)
 
 static func weight_class(mass: float) -> String:
 	if mass < 20.0:

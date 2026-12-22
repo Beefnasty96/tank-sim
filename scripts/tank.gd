@@ -44,6 +44,11 @@ const NAMES := {
 	"USA": ["Sgt. Miller", "Cpl. Kowalski", "Pvt. Brooks", "Pvt. Russo", "Pvt. Hayes", "Sgt. Dunn", "Cpl. Ortiz"],
 	"USSR": ["Lt. Ivanov", "Sgt. Petrov", "Pvt. Smirnov", "Sgt. Volkov", "Pvt. Kozlov", "Sgt. Popov", "Pvt. Orlov"],
 	"Germany": ["Lt. Becker", "Uffz. Hartmann", "Gefr. Weber", "Obgfr. Krause", "Pz.Sch. Vogel", "Fw. Lang", "Gefr. Roth"],
+	"UK": ["Lt. Ashworth", "Sgt. Barker", "Cpl. Evans", "Tpr. Murphy", "Tpr. Lowe", "Sgt. Fraser", "Tpr. Hughes"],
+	"France": ["Lt. Moreau", "Sgt. Lefèvre", "Cpl. Garnier", "Cav. Petit", "Cav. Roux", "Sgt. Blanc", "Cav. Faure"],
+	"Italy": ["Ten. Conti", "Serg. Ferrari", "Cap. Bruno", "Carr. Greco", "Carr. Riva", "Serg. Marino", "Carr. Fontana"],
+	"Japan": ["Lt. Sato", "Sgt. Tanaka", "Cpl. Mori", "Pvt. Ito", "Pvt. Kato", "Sgt. Ueda", "Pvt. Ono"],
+	"Sweden": ["Lt. Lindberg", "Sgt. Nyström", "Cpl. Holm", "Pvt. Berg", "Pvt. Ek", "Sgt. Sandin", "Pvt. Dahl"],
 }
 signal crew_hit(tank: Tank, role: String, crewman: String)
 var crew := {}  # role -> {"name": String, "ok": bool}
@@ -81,6 +86,9 @@ func current_ammo() -> Dictionary:
 func cycle_ammo() -> void:
 	ammo_index = (ammo_index + 1) % ammo_ids.size()
 	reload_left = float(data["gun"]["reload_s"])  # unloading and reloading takes a full cycle
+
+func elevation_speed() -> float:
+	return float(data.get("elevation_speed", GUN_ELEV_SPEED))
 
 func reload_time() -> float:
 	return float(data["gun"]["reload_s"])
@@ -227,8 +235,9 @@ func _build() -> void:
 	var tw: float = model["turret_width"]
 	var tl: float = model["turret_length"]
 	var th: float = model["turret_height"]
-	var tf := minf(tan(_armor_angle("turret_front")) * th, tl * 0.3)
-	var ts := minf(tan(_armor_angle("turret_side")) * th, tw * 0.2)
+	var lean: Array = model.get("turret_lean", [tl * 0.3, tw * 0.2])  # how far the plates may lean in
+	var tf := minf(tan(_armor_angle("turret_front")) * th, float(lean[0]))
+	var ts := minf(tan(_armor_angle("turret_side")) * th, float(lean[1]))
 	var tr := minf(tan(_armor_angle("turret_rear")) * th, tl * 0.3)
 	var shift: float = model.get("turret_shift", 0.0)  # turrets with a bustle reach further back
 	var tfront := -tl * 0.5 + shift
@@ -288,7 +297,10 @@ func _physics_process(delta: float) -> void:
 		gun_input = 0.0
 		want_fire = false
 	var top_speed := float(data["top_speed_kmh"]) / 3.6
-	var accel := 0.07 * float(data["engine_hp"]) / float(data["mass_t"])
+	var accel := 0.07 * float(data["engine_hp"]) / float(data["mass_t"]) * float(data.get("accel", 1.0))
+	if limping:
+		top_speed *= 0.45
+		accel *= 0.5
 	var target := throttle * (top_speed if throttle >= 0.0 else top_speed * float(data.get("reverse", 0.3)))
 	if immobilized or not has_driver():
 		target = 0.0
@@ -312,13 +324,15 @@ func _physics_process(delta: float) -> void:
 	var slow := 0.4 if aim_slow else 1.0
 	turret.rotate_y(-deg_to_rad(float(data["turret_traverse_deg_s"])) * turret_input * slow * delta)
 	var elev: Array = data["gun"]["elevation_deg"]
-	var pitch := gun_pivot.rotation_degrees.x + GUN_ELEV_SPEED * gun_input * slow * delta
+	var pitch := gun_pivot.rotation_degrees.x + elevation_speed() * gun_input * slow * delta
 	gun_pivot.rotation_degrees.x = clampf(pitch, float(elev[0]), float(elev[1]))
 
 	if not manual_loading:
 		reload_left = maxf(reload_left - delta / loader_factor(), 0.0)
 	if on_fire and alive:
 		_burn(delta)
+	elif alive and (immobilized or gun_broken):
+		_field_repair(delta)
 	if want_fire and reload_left <= 0.0 and alive and not gun_broken and (crew_ok("gunner") or crew_ok("commander")):
 		_fire()
 
@@ -335,7 +349,7 @@ func aim_toward(world_dir: Vector3, delta: float) -> float:
 	var elev: Array = data["gun"]["elevation_deg"]
 	want_pitch = clampf(want_pitch, float(elev[0]), float(elev[1]))
 	var dp := want_pitch - gun_pivot.rotation_degrees.x
-	gun_pivot.rotation_degrees.x += clampf(dp, -GUN_ELEV_SPEED * delta, GUN_ELEV_SPEED * delta)
+	gun_pivot.rotation_degrees.x += clampf(dp, -elevation_speed() * delta, elevation_speed() * delta)
 	return maxf(absf(rad_to_deg(dy)), absf(dp))
 
 func barrel_dir() -> Vector3:
@@ -456,8 +470,9 @@ func make_crew_figure(k: String, solid: Material = null) -> Node3D:
 	var pos: Vector3 = h[1]
 	var fl: float = TankInterior.floor_y(self) if parent == self else TankInterior.turret_floor_local(self)
 	var pose: Array = CREW_POSE[k]
-	var fig := CrewModels.build(data.get("nation", "USA"), pose[0], pose[1], pos.y - fl, solid,
-		-0.42 if parent == self else -0.3)
+	var look: Dictionary = data.get("crew_look", {})
+	var fig := CrewModels.build(look.get("look", data.get("nation", "USA")), pose[0], pose[1], pos.y - fl, solid,
+		-0.42 if parent == self else -0.3, look.get("tint", ""))
 	fig.name = "Crew_" + k
 	fig.position = pos
 	if role == "loader":
@@ -572,11 +587,10 @@ func _fire() -> void:
 	_muzzle_flash()
 
 ## Firing on the move throws the shot off: more with speed, less with a stabilizer and a soft
-## suspension. Standing still it is dead true.
+## suspension. Standing still only the gun's own small spread is left.
 func _shaken(dir: Vector3) -> Vector3:
 	var spread := float(data.get("move_spread_mrad", 10.0)) / 1000.0 * clampf(absf(speed) / 5.5, 0.0, 1.0)
-	if spread < 0.0001:
-		return dir
+	spread = Vector2(spread, float(data.get("spread_mrad", 0.2)) / 1000.0).length()
 	var side := dir.cross(Vector3.UP).normalized()
 	return dir.rotated(Vector3.UP, randfn(0.0, spread)).rotated(side, randfn(0.0, spread * 0.6))
 
@@ -592,10 +606,10 @@ func _muzzle_flash() -> void:
 ## A shell got through: trace its path, spall and burst through the real internal parts
 ## (see DamageModel) and apply whatever they hit. Returns a summary and the x-ray data.
 func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary, excess_mm: float,
-		thickness_mm: float, obliquity_deg: float, rng: RandomNumberGenerator) -> Dictionary:
+		thickness_mm: float, obliquity_deg: float, rng: RandomNumberGenerator, spall := 1.0) -> Dictionary:
 	if not alive:
 		return {"note": "already knocked out", "rays": [], "modules": dm.snapshot([]), "burst": null}
-	var r: Dictionary = dm.penetrate(hit_pos, dir, normal, ammo, excess_mm, thickness_mm, obliquity_deg, rng)
+	var r: Dictionary = dm.penetrate(hit_pos, dir, normal, ammo, excess_mm, thickness_mm, obliquity_deg, rng, spall)
 	var notes: Array = []
 	var killed: Array = []
 	var wounded: Array = []
@@ -681,6 +695,39 @@ func _burn(delta: float) -> void:
 		health = 0.0
 		_knock_out()
 
+const REPAIR_SECONDS := 60.0
+signal repaired(tank: Tank, what: String)
+var limping := false      # engine or gearbox patched up: half speed for the rest of the battle
+var _repair_time := 0.0
+
+## A crew with tools and spares can patch up a wrecked engine, gearbox or breech. It takes a
+## minute with 100% field repairs, longer with less, and all but the wounded lend a hand.
+func _field_repair(delta: float) -> void:
+	var skill := float(data.get("field_repair", 0.0))
+	var hands := 0
+	for role in ROLES:
+		if crew_ok(role):
+			hands += 1
+	if skill < 0.05 or hands < 2:
+		return
+	_repair_time += delta * skill * hands / 5.0
+	if _repair_time < REPAIR_SECONDS:
+		return
+	_repair_time = 0.0
+	var what := ""
+	if gun_broken:
+		gun_broken = false
+		what = "gun"
+	else:
+		immobilized = false
+		limping = true
+		what = "engine"
+	for m in dm.modules:
+		if m["state"] == "destroyed" and m["kind"] in (["breech"] if what == "gun" else ["engine", "transmission"]):
+			m["state"] = "damaged"
+			m["hp"] = 1
+	repaired.emit(self, what)
+
 ## Short status for the HUD: what is broken.
 func status_text() -> String:
 	var bits: Array = []
@@ -688,6 +735,8 @@ func status_text() -> String:
 		bits.append("FIRE")
 	if immobilized:
 		bits.append("immobilized")
+	elif limping:
+		bits.append("limping")
 	if gun_broken:
 		bits.append("gun out")
 	return "OK" if bits.is_empty() else ", ".join(bits)

@@ -98,10 +98,15 @@ static func legs(seated: bool, floor_dy: float, knee_z := -0.42) -> Dictionary:
 ## Builds one crewman. Returns a Node3D (origin = head centre) with children:
 ## "Body" (a hip pivot holding the merged figure, so the man can slump) and "Step"
 ## (a footrest or platform when his feet don't reach the floor; may be empty).
-static func build(nation: String, seated: bool, arms: String, floor_dy: float, solid: Material = null, knee_z := -0.42) -> Node3D:
+static func build(nation: String, seated: bool, arms: String, floor_dy: float, solid: Material = null, knee_z := -0.42,
+		tint := "") -> Node3D:
 	var root := Node3D.new()
 	root.name = "Crewman"
 	var p := palette(nation)
+	if tint != "":  # another uniform in the same cut: "r,g,b"
+		var c := tint.split_floats(",")
+		p["top"] = _m("top_" + tint, Color(c[0], c[1], c[2]))
+		p["legs"] = _m("legs_" + tint, Color(c[0], c[1], c[2]).darkened(0.12))
 	if solid:
 		for k in p.keys():
 			p[k] = solid

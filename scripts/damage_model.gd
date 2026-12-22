@@ -124,7 +124,7 @@ func _first_hit(a: Vector3, dir: Vector3, max_len: float, skip: Array) -> Array:
 ## Everything that happens after the shell gets through. Returns what happened, plus the
 ## rays (in world space) for the x-ray camera.
 func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary, excess_mm: float,
-		thickness_mm: float, obliquity_deg: float, rng: RandomNumberGenerator) -> Dictionary:
+		thickness_mm: float, obliquity_deg: float, rng: RandomNumberGenerator, spall := 1.0) -> Dictionary:
 	var out := {"rays": [], "hits": [], "burst": null, "events": []}
 	# The shell turns toward the plate normal as it bites (normalization), so its path
 	# inside is a little steeper into the tank than its flight path.
@@ -165,7 +165,7 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 	var n_spall := int(clampf(3.0 + thickness_mm * 0.08 + excess_mm * 0.04 + cal * 0.03, 4.0, 22.0))
 	if kind in ["APCR", "APDS", "HEAT"]:
 		n_spall = int(n_spall * 0.6)  # small core or thin jet, narrow cone
-	n_spall = int(n_spall * float(tank.data.get("spall_factor", 1.0)))  # brittle steel throws more splinters
+	n_spall = int(n_spall * float(tank.data.get("spall_factor", 1.0)) * spall)  # brittle steel throws more splinters, a liner catches them
 	var cone := deg_to_rad(18.0 + minf(obliquity_deg, 50.0) * 0.25)
 	var side := d.cross(Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT).normalized()
 	for i in n_spall:
@@ -203,6 +203,8 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 func _damage(m: Dictionary, dmg: int, source: String, rng: RandomNumberGenerator, out: Dictionary) -> void:
 	if m["state"] == "destroyed":
 		return
+	if m["kind"] == "crew" and dmg == 1 and rng.randf() < float(tank.data.get("crew_protection", 0.0)):
+		return  # the vest, the seat back or a quick exit saved him
 	out["hits"].append(m["id"])
 	match m["kind"]:
 		"ammo":

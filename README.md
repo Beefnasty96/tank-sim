@@ -37,15 +37,19 @@ After every hit, yours or the enemy's, an x-ray hit camera plays in the top righ
 
 ### Garage: build your own tank
 
-Choose GARAGE on the menu. Start from one of 48 known tanks, or let the engineers draw one for you, then change anything: 379 parts in 24 slots, plus the thickness of five armor plates. The panel on the right shows what each change does to weight, speed, gun and armor before you pick it.
+Choose GARAGE on the menu. Start from one of 48 known tanks, or let the engineers draw one for you, then change anything: 954 parts for 58 slots, plus the thickness of five armor plates. Every part changes how the tank works, paint and uniforms included. The panel on the right shows what each change does before you pick it.
 
-![Garage](docs/renders/garage_v0.20.jpg)
+![Garage](docs/renders/garage_v0.21.jpg)
+
+You choose the angle of the front, nose, sides, rear and turret plates, and the steel for the hull front, the hull sides and the turret separately (36 steels). A 100 mm plate on a Tiger I hull is worth this much from straight ahead:
+
+![Front plate angles](docs/renders/plate_angles_v0.21.jpg)
 
 | Button | What it does |
 |---|---|
 | D-pad up/down, left/right | Choose a row, change it (armor goes in steps of 5 mm) |
 | A | Open the list of all parts for that row, with the reason why a part doesn't fit |
-| L1 / R1 | Next tab (Hull, Turret, Gun, Drive, Crew, Looks) |
+| L1 / R1 | Next tab (Armor, Angles, Hull, Turret, Gun, Engine, Drive, Crew, Outside) |
 | X | New tank: a known one or an engineers' design |
 | Y | View: outside, armor colours, inside |
 | Right stick, L2 / R2 | Turn the tank, zoom |
@@ -98,6 +102,7 @@ The yellow ◎ marker shows where your shell will land at the current gun angle,
 
 Tests: `godot --headless --path . -s tests/test_ballistics.gd`
 Parts and build rules: `godot --headless --path . -s tests/test_builder.gd`
+Every part does something: `godot --headless --path . -s tests/test_effects.gd`
 Garage and battle flow: `godot --headless --path . -s tests/garage_smoke.gd`
 AI vs AI smoke test: `godot --headless --path . --fixed-fps 60 -- --autoplay` (add `--custom` for two custom designs)
 Balance of enemy designs: `godot --headless --path . --fixed-fps 30 -s tests/design_duels.gd`

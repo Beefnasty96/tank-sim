@@ -57,10 +57,9 @@ func _run() -> void:
 		await press("pick_down")
 	await press("pick_ok")
 	check(g.design["hull"] == "tiger1", "Tiger I on the stand")
-	await shot("hull")
+	await shot("armor_tab")
 	# Thicker front plate.
 	var mm: float = g.design["armor_front"]
-	await press("pick_down")
 	await press("pick_right")
 	check(g.design["armor_front"] == mm + 5.0, "right adds 5 mm")
 	await press("pick_left", 2)
@@ -73,8 +72,28 @@ func _run() -> void:
 				_valid(g.design, "nudge on %s row %d" % [g.TABS[t], r])
 			await press("pick_down")
 		await press("scroll_down")
+	if shots:
+		g.design.merge(TankBuilder.preset("p_tiger1"), true)  # a tidy tank for the pictures
+		g._refresh()
+		for t in g.TABS.size():
+			g._set_tab(t)
+			await shot("tab_" + g.TABS[t].to_lower())
+	# Every plate angle is offered with the thickness it gives this hull.
+	g._set_tab(g.TABS.find("Angles"))
+	await press("pick_ok")
+	check(g.menu["items"].size() == TankBuilder.ids("glacis").size(), "the front angle list shows every angle")
+	await press("pick_down", 8)
+	await shot("angles")
+	await press("btn_b")
+	g._set_tab(g.TABS.find("Armor"))
+	g.row = 5
+	await press("pick_ok")
+	check(g.menu["items"].size() == TankBuilder.ids("steel").size(), "the steel list shows every steel")
+	await press("pick_down", 3)
+	await shot("steels")
+	await press("btn_b")
 	# The parts list for the gun, with parts that don't fit.
-	g._set_tab(2)
+	g._set_tab(g.TABS.find("Gun"))
 	await press("pick_ok")
 	check(g.menu["items"].size() == TankBuilder.ids("gun").size(), "the gun list shows every gun")
 	await press("pick_down", 3)
@@ -89,7 +108,7 @@ func _run() -> void:
 	await press("btn_b")
 	check(g.menu.is_empty(), "B closes the list")
 	# A hull too small for the turret swaps what doesn't fit.
-	g._set_tab(0)
+	g._set_tab(g.TABS.find("Hull"))
 	g._put("hull", "m5_stuart")
 	_valid(g.design, "small hull")
 	g._refresh()

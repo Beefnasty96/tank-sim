@@ -75,9 +75,7 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 	var tank: Node = plate.get_meta("tank")
 	var zone: String = plate.get_meta("zone")
 	var armor: Dictionary = tank.data["armor"][zone]
-	var thick := float(armor["thickness_mm"])
-	if ammo["type"] == "HEAT":
-		thick += float(armor.get("heat_mm", 0.0))  # skirts, mesh and sandbags set the jet off early
+	var thick := Ballistics.plate_mm(ammo, armor)
 	# Plates are thin boxes: always judge the angle against the plate's face, or a shell that
 	# catches the front edge of a roof plate would count as a square hit on 20 mm.
 	var face: Vector3 = plate.global_transform.basis.z.normalized()
@@ -106,7 +104,7 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 	match info["result"]:
 		Ballistics.Result.PENETRATION:
 			var pr: Dictionary = tank.penetrate(hit.position, velocity.normalized(), face, ammo,
-				float(res["excess_mm"]), thick, float(res["obliquity_deg"]), rng)
+				float(res["excess_mm"]), thick, float(res["obliquity_deg"]), rng, float(armor.get("spall", 1.0)))
 			info["damage"] = pr["note"]
 			info["hurt_roles"] = pr.get("killed", []) + pr.get("wounded", [])
 			var rays := []

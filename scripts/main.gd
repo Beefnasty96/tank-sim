@@ -292,6 +292,8 @@ func _fight() -> void:
 	player.knocked_out.connect(_on_knocked_out)
 	enemy.knocked_out.connect(_on_knocked_out)
 	player.crew_hit.connect(_on_player_crew_hit)
+	player.repaired.connect(func(_t: Tank, what: String) -> void:
+		_radio("Crew: the gun is patched up. It fires again." if what == "gun" else "Crew: patched up. We can move again, but slowly."))
 	ais.append(AIDriver.new(enemy, player))
 	player_ai = AIDriver.new(player, enemy)
 	ais.append(player_ai)
@@ -724,6 +726,9 @@ func _go_to_battle() -> void:
 		_short(TankBuilder.picked(enemy_design, "hull")["name"], " hull"), _short(TankBuilder.picked(enemy_design, "turret")["name"], " turret"),
 		TankDB.tank(player_id)["name"]]
 
+static func _lower_first(name: String) -> String:
+	return name.left(1).to_lower() + name.substr(1)
+
 static func _short(name: String, end: String) -> String:
 	return name.trim_suffix(end)
 
@@ -732,9 +737,9 @@ func _enemy_card() -> String:
 	var t := TankDB.tank(enemy_id)
 	var st: Dictionary = t["stats"]
 	var part := func(slot: String) -> String: return TankBuilder.picked(enemy_design, slot)["name"]
-	return "%s: %s, %.1f t, %d km/h, %d points\n%s, %s, %s\nFront %d mm effective, gun %d mm at 500 m\n" % [
+	return "%s: %s, %.1f t, %d km/h, %d points\n%s, %s, %s\n%s, front plate %s\nFront %d mm effective, gun %d mm at 500 m\n" % [
 		t["name"], EnemyDesigner.DOCTRINES[enemy_design["doctrine"]]["name"].to_lower(), t["mass_t"], t["top_speed_kmh"], st["points"],
-		part.call("hull"), part.call("turret"), part.call("gun"), st["front_mm"], st["pen_500"]]
+		part.call("hull"), part.call("turret"), part.call("gun"), part.call("steel"), _lower_first(part.call("glacis")), st["front_mm"], st["pen_500"]]
 
 func _copy_enemy_design() -> void:
 	var at := DesignStore.add(enemy_design)

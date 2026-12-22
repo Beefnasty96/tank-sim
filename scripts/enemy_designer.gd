@@ -25,9 +25,15 @@ const DOCTRINES := {
 	"counter": {"name": "Built to beat you", "share": {"Firepower": 0.36, "Armor": 0.32, "Mobility": 0.23, "Equipment": 0.09},
 		"range": [400.0, 900.0], "style": "push", "about": "They studied the last tank you fought in and built the answer."},
 }
-const LOOKS := ["paint", "camo", "marking", "kit", "crewkit"]
+## Chosen for looks and nation, not by the engineers (they still cost and do a little).
+const LOOKS := ["paint", "camo", "marking", "crewkit"]
+## The parts that decide what a tank is. The bureau spends half its changes on these and the
+## armor thickness, the other half on the many small parts.
+const MAJOR := ["hull", "turret", "gun", "engine", "transmission", "suspension", "steel", "steel_side", "steel_turret",
+	"glacis", "sides", "tfront", "hull_addon", "skirts", "loading", "sight"]
 const ROUGH_SKETCHES := 14
-const IMPROVEMENTS := 110
+const IMPROVEMENTS := 150
+const FIGHT_SENSE := 0.7
 const MEMORY_PATH := "user://rival.json"
 
 ## A finished design inside about `budget` points. foe = tank data it will really meet, used
@@ -49,6 +55,8 @@ static func design(rng: RandomNumberGenerator, budget: float, doctrine := "", fo
 			best_s = s
 	# The bureau falls in love with one big part of the sketch and builds around it.
 	var fixed: String = ["hull", "turret", "gun"][rng.randi() % 3]
+	_dress(rng, best)
+	best_s = _score(best, goal)
 	for i in IMPROVEMENTS:
 		var d := best.duplicate()
 		_change(rng, d, fixed, budget)
@@ -59,7 +67,6 @@ static func design(rng: RandomNumberGenerator, budget: float, doctrine := "", fo
 			best = d
 			best_s = s
 	_make_legal(best)
-	_dress(rng, best)
 	best["doctrine"] = doctrine
 	best["name"] = invent_name(rng, best)
 	return best
@@ -106,7 +113,7 @@ static func _score(d: Dictionary, goal: Dictionary) -> float:
 	for k in goal["share"]:
 		s += goal["share"][k] * log(maxf(st["points_split"][k], 1.0))
 		total += goal["share"][k]
-	s = s / total * 3.0
+	s = s / total * 3.0 + FIGHT_SENSE * fighting_worth(t)
 	# Money: a little under budget is fine, over is not.
 	var spent: float = float(st["points"]) / goal["budget"]
 	s -= 14.0 * maxf(spent - 1.0, 0.0) + 5.0 * maxf(0.92 - spent, 0.0)
@@ -129,6 +136,16 @@ static func _score(d: Dictionary, goal: Dictionary) -> float:
 		s -= 4.0 * (1.0 - side_chance(t, goal["foe"], 300.0)) + 3.0 * (1.0 - side_chance(goal["foe"], t, 300.0))
 	return s
 
+## How much a fight depends on each figure, measured from 1,300 AI duels between designs of
+## equal points: getting through and loading fast matter most, then what the front stops.
+## It keeps a bureau from spending its whole budget on things that look good on paper.
+static func fighting_worth(t: Dictionary) -> float:
+	var a: Dictionary = t["armor"]
+	return 1.57 * log(maxf(float(t["stats"]["pen_500"]), 10.0)) - 0.88 * log(float(t["gun"]["reload_s"])) \
+		+ 0.36 * log(TankBuilder.los_mm(a["hull_front_upper"])) + 0.34 * log(TankBuilder.los_mm(a["turret_front"])) \
+		+ 0.17 * log(maxf(float(t["stats"]["side_mm"]), 5.0)) + 0.32 * log(maxf(float(t["top_speed_kmh"]), 5.0)) \
+		- 0.29 * float(t["sight"]["error"])
+
 ## Best chance (0..1) of any of the tank's shells getting through one plate, square on.
 static func plate_chance(shooter: Dictionary, target: Dictionary, zone: String, range_m: float) -> float:
 	var a: Dictionary = target["armor"][zone]
@@ -140,10 +157,8 @@ static func plate_chance(shooter: Dictionary, target: Dictionary, zone: String, 
 ## Chance that this shell gets through a plate seen `yaw` degrees off square.
 static func shell_chance(ammo: Dictionary, plate: Dictionary, range_m: float, yaw: float) -> float:
 	var ang := Ballistics.compound_obliquity(float(plate["angle_deg"]), yaw)
-	var mm := float(plate["thickness_mm"])
+	var mm := Ballistics.plate_mm(ammo, plate)
 	var eff := Ballistics.effective_thickness(ammo, mm, ang)
-	if ammo["type"] == "HEAT":
-		eff += float(plate.get("heat_mm", 0.0))
 	var ratio := Ballistics.penetration_at(ammo, range_m) / maxf(eff, 1.0)
 	return clampf((ratio - 0.92) / 0.16, 0.0, 1.0) * (1.0 - Ballistics.ricochet_chance(ammo, mm, ang))
 
@@ -162,8 +177,9 @@ static func _sketch(rng: RandomNumberGenerator, budget: float) -> Dictionary:
 		# Start from a known tank of about the right size and swap in pieces of others.
 		d = _known_tank(rng, budget)
 		var other := _known_tank(rng, budget)
-		for group in [["turret", "armor_tfront", "armor_tside", "cupola", "traverse"], ["gun", "sight", "loading"],
-				["engine", "transmission"], ["suspension", "tracks"], ["stowage", "fuel", "firekit", "radio"]]:
+		for group in [["turret", "armor_tfront", "armor_tside", "steel_turret", "cupola", "traverse", "basket"],
+				["gun", "sight", "loading", "elevation"], ["engine", "transmission", "cooling"], ["suspension", "tracks", "wheels"],
+				["stowage", "fuel", "firekit", "radio", "intercom"], ["steel", "steel_side", "glacis"]]:
 			if rng.randf() < 0.45:
 				for s in group:
 					d[s] = other[s]
@@ -172,6 +188,10 @@ static func _sketch(rng: RandomNumberGenerator, budget: float) -> Dictionary:
 			if s["kind"] == "part":
 				var ids := TankBuilder.ids(s["id"])
 				d[s["id"]] = ids[rng.randi() % ids.size()]
+		# The three steels are one order from one mill more often than not.
+		if rng.randf() < 0.5:
+			d["steel_side"] = d["steel"]
+			d["steel_turret"] = d["steel"]
 	TankBuilder.repair(d)
 	for s in TankBuilder.slots():
 		if s["kind"] == "mm":
@@ -195,7 +215,8 @@ static func _step(mm: float) -> float:
 
 static func _change(rng: RandomNumberGenerator, d: Dictionary, fixed: String, _budget: float) -> void:
 	var s: Dictionary = {}
-	while s.is_empty() or s["id"] == fixed or s["id"] in LOOKS:
+	var major := rng.randf() < 0.5
+	while s.is_empty() or s["id"] == fixed or s["id"] in LOOKS or major != (s["kind"] == "mm" or s["id"] in MAJOR):
 		s = TankBuilder.slots()[rng.randi() % TankBuilder.slots().size()]
 	var slot: String = s["id"]
 	if s["kind"] == "mm":
@@ -207,11 +228,14 @@ static func _change(rng: RandomNumberGenerator, d: Dictionary, fixed: String, _b
 	if slot != "hull" and slot != "turret" and TankBuilder.why_not(d, slot, id) != "":
 		return
 	var kept: String = d.get(fixed, "")
+	var home: String = TankBuilder.picked(d, "hull")["nation"]
 	d[slot] = id
 	TankBuilder.repair(d, slot)
 	if d[fixed] != kept:
 		# The change would have cost them their favourite part: take it back.
 		d[slot] = ids[0] if slot not in ["hull", "turret"] else d[slot]
+	if TankBuilder.picked(d, "hull")["nation"] != home:
+		_dress(rng, d)
 	if slot in ["hull", "turret", "gun"] and rng.randf() < 0.6:
 		_carry(rng, d)
 
@@ -246,7 +270,7 @@ static func _make_legal(d: Dictionary) -> void:
 
 static func _dress(rng: RandomNumberGenerator, d: Dictionary) -> void:
 	var nation: String = TankBuilder.picked(d, "hull")["nation"]
-	d["crewkit"] = {"USSR": "su", "Germany": "de", "Italy": "de", "Japan": "de"}.get(nation, "us")
+	d["crewkit"] = {"USSR": "su", "Germany": "de", "UK": "uk", "France": "fr", "Italy": "it", "Japan": "jp", "Sweden": "se"}.get(nation, "us")
 	var same: Array = []
 	for p in TankBuilder.presets():
 		if TankBuilder.part("hull", p["design"]["hull"])["nation"] == nation:
@@ -261,9 +285,8 @@ static func _dress(rng: RandomNumberGenerator, d: Dictionary) -> void:
 	if rng.randf() < 0.35:
 		d["paint"] = paints[rng.randi() % paints.size()]
 	if rng.randf() < 0.3:
-		d["marking"] = ["num", "band", "none"][rng.randi() % 3]
-	var kits := TankBuilder.ids("kit")
-	d["kit"] = kits[rng.randi() % kits.size()]
+		var plain := ["num", "band", "none", "kills", "name", "slogan", "lowvis", "chevron"]
+		d["marking"] = plain[rng.randi() % plain.size()]
 
 const NICKNAMES := {
 	"USA": ["Bison", "Badger", "Rattler", "Mustang", "Cougar", "Bulldozer", "Longhorn", "Coyote", "Grizzly", "Wolverine"],
@@ -273,7 +296,7 @@ const NICKNAMES := {
 	"France": ["Lynx", "Sanglier", "Mistral", "Faucon", "Bélier", "Tonnerre", "Loup", "Vipère"],
 	"Italy": ["Cinghiale", "Lupo", "Falco", "Toro", "Vespa", "Ariete"],
 	"Japan": ["Kuma", "Tora", "Raiden", "Taka", "Okami", "Hayabusa"],
-	"Sweden": ["Järv", "Älg", "Varg", "Björn", "Lo", "Örn"],
+	"Sweden": ["Järv", "Älg", "Varg", "Björn", "Lo", "Hök"],
 }
 
 ## A project number in the style of the hull's home country, plus a nickname.

@@ -18,13 +18,22 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute("/tmp/renders")
 	var sheet := "presets"
 	var only := ""
+	var slot := ""  # --slot=glacis: every part of that slot, on the tank given with --only
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--sheet="): sheet = a.substr(8)
 		if a.begins_with("--only="): only = a.substr(7)
+		if a.begins_with("--slot="): slot = a.substr(7)
 		if a == "--inside": inside = true
 		if a == "--armor": armor = true
 		if a == "--front": front = true
-	if sheet == "random":
+	if slot != "":
+		for id in TankBuilder.ids(slot):
+			var d := TankBuilder.preset(only)
+			d[slot] = id
+			d["name"] = id
+			TankBuilder.repair(d, slot)
+			list.append(["%s_%s" % [slot, id], d])
+	elif sheet == "random":
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 77
 		for k in 24:

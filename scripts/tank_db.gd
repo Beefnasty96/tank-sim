@@ -34,11 +34,33 @@ static func tank(id: String) -> Dictionary:
 static func tank_ids() -> Array:
 	return data()["tanks"].keys()
 
-## Returns the ammo entry merged with the behaviour of its type (AP, APHE, APCBC, APCR).
+static var _shells: Dictionary = {}
+
+## Id of a shell fired faster or slower than standard, or with a better or worse nose. The
+## same shell when nothing changes.
+static func tuned(id: String, speed: float, pen: float) -> String:
+	if absf(speed - 1.0) < 0.0005 and absf(pen - 1.0) < 0.0005:
+		return id
+	return "%s@%.3f@%.3f" % [id, speed, pen]
+
+## The ammo entry merged with the behaviour of its type (AP, APHE, APCBC, APCR, APDS, HEAT).
+## Shared between callers: read it, don't change it.
 static func ammo(id: String) -> Dictionary:
-	var a: Dictionary = data()["ammo"][id].duplicate(true)
+	if _shells.has(id):
+		return _shells[id]
+	var bits := id.split("@")
+	var a: Dictionary = data()["ammo"][bits[0]].duplicate(true)
 	a.merge(data()["ammo_types"][a["type"]])
 	a["id"] = id
+	if bits.size() == 3:
+		var speed := float(bits[1])
+		var pen := float(bits[2])
+		a["muzzle_velocity_ms"] = float(a["muzzle_velocity_ms"]) * speed
+		if a["type"] != "HEAT":
+			pen *= pow(speed, 1.43)  # solid shot lives off its speed; a HEAT jet does not care
+		for r in a["penetration_0deg"]:
+			a["penetration_0deg"][r] = float(a["penetration_0deg"][r]) * pen
+	_shells[id] = a
 	return a
 
 static func armor(tank_id: String, zone: String) -> Dictionary:
