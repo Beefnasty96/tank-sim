@@ -1,5 +1,5 @@
 ## Plays a few seconds in each crew role and saves what the player sees to
-## /tmp/renders/view_<role>.png (needs xvfb). Commander also gets a binoculars shot, and
+## /tmp/renders/view_<role>.png (needs xvfb; add --fixed-fps 60 on a slow machine). Commander also gets a binoculars shot, and
 ## a few stations are also shot looking round inside the tank.
 extends SceneTree
 
@@ -13,6 +13,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--tank="):
 			tank_id = a.substr(7)
+		if a.begins_with("--from="):  # skip the first shots
+			i = int(a.substr(7))
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	current_scene = main
@@ -23,6 +25,9 @@ func _process(_d: float) -> bool:
 	if frames == 3:
 		Input.action_release("zoom")
 		main.pick_player = main.tank_ids.find(tank_id)
+		if main.pick_player < 0:  # one of the known tanks built from parts, such as p_tiger2
+			main.designs = [TankBuilder.preset(tank_id)]
+			main.pick_player = main.tank_ids.size()
 		main.pick_enemy = main.tank_ids.find("m4a3_75w")
 		main.pick_role = main.ROLE_CHOICES.find(role)
 		main._start_battle()

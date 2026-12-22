@@ -76,7 +76,14 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 	var zone: String = plate.get_meta("zone")
 	var armor: Dictionary = tank.data["armor"][zone]
 	var thick := float(armor["thickness_mm"])
-	var obl := Ballistics.obliquity(velocity, hit.normal)
+	if ammo["type"] == "HEAT":
+		thick += float(armor.get("heat_mm", 0.0))  # skirts, mesh and sandbags set the jet off early
+	# Plates are thin boxes: always judge the angle against the plate's face, or a shell that
+	# catches the front edge of a roof plate would count as a square hit on 20 mm.
+	var face: Vector3 = plate.global_transform.basis.z.normalized()
+	if face.dot(velocity) > 0.0:
+		face = -face
+	var obl := Ballistics.obliquity(velocity, face)
 	var res := Ballistics.resolve_hit(ammo, travelled, thick, obl, rng.randf(), rng.randf())
 	var info := {
 		"shooter": shooter, "target": tank, "zone": zone, "range_m": travelled,
@@ -87,7 +94,7 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 	var inv: Basis = tank.global_transform.basis.inverse()
 	info["hit_local"] = tank.to_local(hit.position)
 	info["dir_local"] = (inv * velocity).normalized()
-	info["normal_local"] = (inv * hit.normal).normalized()
+	info["normal_local"] = (inv * face).normalized()
 	info["turret_yaw"] = tank.turret.rotation.y
 	info["gun_pitch"] = tank.gun_pivot.rotation.x
 	var crew_before := {}
@@ -98,7 +105,7 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 		info["result"] = Ballistics.Result.NO_PENETRATION  # a deflected shell has lost its punch
 	match info["result"]:
 		Ballistics.Result.PENETRATION:
-			var pr: Dictionary = tank.penetrate(hit.position, velocity.normalized(), hit.normal, ammo,
+			var pr: Dictionary = tank.penetrate(hit.position, velocity.normalized(), face, ammo,
 				float(res["excess_mm"]), thick, float(res["obliquity_deg"]), rng)
 			info["damage"] = pr["note"]
 			info["hurt_roles"] = pr.get("killed", []) + pr.get("wounded", [])
@@ -113,10 +120,10 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 			queue_free()
 		Ballistics.Result.RICOCHET:
 			_impact_fx(hit.position, Color(1.0, 1.0, 0.8))
-			info["bounce_local"] = (inv * velocity.bounce(hit.normal)).normalized()
+			info["bounce_local"] = (inv * velocity.bounce(face)).normalized()
 			_report(info)
-			velocity = velocity.bounce(hit.normal) * 0.5
-			global_position = hit.position + hit.normal * 0.05
+			velocity = velocity.bounce(face) * 0.5
+			global_position = hit.position + face * 0.05
 			ricocheted = true
 			exclude.append(plate.get_rid())
 		_:

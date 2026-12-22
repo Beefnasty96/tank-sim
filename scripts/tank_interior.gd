@@ -28,7 +28,7 @@ const CFG := {
 			[0.82, [0.82, 0.88, 0.8, 1.03, 2.2]], [0.9, [0.66, 0.72, 0.62, 0.86, 2.1]]]},
 	"t34_85": {"paint": [0.88, 0.88, 0.83], "fy": 0.95, "hwb": 1.47, "side_slope": 40.0,
 		"glacis": [Vector2(-3.07, 0.97), Vector2(-1.89, 1.62)], "firewall": 0.6, "ring_r": 0.8,
-		"floor_front": -2.35, "turret_floor": "boxes", "shaft": false, "round_len": 0.86,
+		"floor_front": -2.35, "turret_floor": "boxes", "blocks": 5, "shaft": false, "round_len": 0.86,
 		"cupola": Vector3(-0.45, 1.02, 0.55), "cupola_r": 0.24, "radio": "turret_left", "coax_x": 0.18,
 		"breech": [0.34, 0.32, 0.3, 0.9], "recoil_m": 0.32, "air_bottles": true,
 		"turret_rings": [[0.0, [0.95, 0.78, 1.0, 1.28, 2.4]], [0.12, [1.03, 0.86, 1.08, 1.5, 2.4]],
@@ -36,7 +36,7 @@ const CFG := {
 			[0.76, [0.8, 0.72, 0.88, 1.34, 2.6]]]},
 	"panther_g": {"paint": [0.9, 0.87, 0.76], "fy": 1.08, "hwb": 1.6, "side_slope": 30.0,
 		"glacis": [Vector2(-3.45, 1.1), Vector2(-2.07, 1.95)], "firewall": 1.4, "ring_r": 0.825,
-		"floor_front": -2.8, "turret_floor": "turntable", "shaft": true, "round_len": 0.89,
+		"floor_front": -2.8, "turret_floor": "turntable", "blocks": 7, "shaft": true, "round_len": 0.89,
 		"cupola": Vector3(-0.36, 1.055, 0.6), "cupola_r": 0.3, "radio": "hull_right", "coax_x": 0.22,
 		"breech": [0.42, 0.4, 0.34, 1.25], "recoil_m": 0.43,
 		"turret_rings": [[0.0, [0.84, 1.1, 1.05, 1.4, 6.0, 2.6]], [0.7, [0.54, 0.76, 0.96, 1.33, 6.0, 2.6]],
@@ -46,7 +46,9 @@ const CFG := {
 const WALL := 0.1  # inner wall inset from the outer armour
 
 static func cfg(id: String) -> Dictionary:
-	return CFG.get(id, CFG["m4a3_75w"])
+	if CFG.has(id):
+		return CFG[id]
+	return TankDB.tank(id).get("interior", CFG["m4a3_75w"])  # custom tanks bring their own
 
 static func roof_y(t) -> float:
 	return float(t.model["clearance"]) + float(t.model["hull_height"])
@@ -279,7 +281,7 @@ static func _turret_shell(t, c: Dictionary, m: Dictionary, tur: Node3D, roof_n: 
 	K.cyl(roof_n, cr, cr, 0.03, Vector3(cp.x, cp.y - 0.02, cp.z), m["paint"])
 	K.box(roof_n, Vector3(0.2, 0.025, 0.03), Vector3(cp.x, cp.y - 0.05, cp.z), m["steel"])
 	# Vision blocks round the cupola.
-	var nb := 7 if t.tank_id == "panther_g" else (5 if t.tank_id == "t34_85" else 6)
+	var nb: int = c.get("blocks", 6)
 	for i in nb:
 		var ang := TAU * i / nb
 		var d := Vector3(cos(ang), 0, sin(ang))
@@ -394,12 +396,15 @@ static func _driver_station(t, c: Dictionary, m: Dictionary, hull: Node3D, role:
 	K.box(hull, Vector3(0.14, 0.05, 0.02), Vector3(h.x, roof - 0.07, h.z - 0.235), m["glass"])
 	var inward := -signf(h.x)
 	if role == "driver":
+		var pedal_z := h.z - 0.75 if fd > 0.9 else h.z - 0.95
+		if t.data.has("design"):
+			pedal_z = maxf(pedal_z, float(c["floor_front"]) + 0.08)  # some hulls have a short nose
 		# Two steering levers rising from the floor to his hands, pedals, gear lever.
 		for sx in [-1.0, 1.0]:
 			var hand := h + Vector3(sx * 0.17, -0.6, -0.4)
 			CM.limb(hull, Vector3(hand.x, fl + 0.05, hand.z - 0.05), hand + Vector3(0, 0.06, 0), 0.016, m["steel"])
 			K.cyl(hull, 0.025, 0.025, 0.1, hand + Vector3(0, 0.06, 0), m["rubber"], Vector3.ZERO, 8)
-			K.box(hull, Vector3(0.08, 0.02, 0.14), Vector3(h.x + sx * 0.12, fl + 0.08, h.z - 0.75 if fd > 0.9 else h.z - 0.95), m["steel"], Vector3(-50, 0, 0))
+			K.box(hull, Vector3(0.08, 0.02, 0.14), Vector3(h.x + sx * 0.12, fl + 0.08, pedal_z), m["steel"], Vector3(-50, 0, 0))
 		var knob := Vector3(h.x + inward * 0.3, maxf(h.y - 0.7, fl + 0.4), h.z - 0.32)
 		CM.limb(hull, Vector3(h.x + inward * 0.32, fl + 0.05, h.z - 0.25), knob, 0.014, m["steel"])
 		K.sphere(hull, 0.03, 0.06, knob, m["dark"])
@@ -474,7 +479,7 @@ static func _modules(t, c: Dictionary, m: Dictionary, hull: Node3D, tur: Node3D)
 		match mod["kind"]:
 			"ammo":
 				if id.begins_with("ammo_floor"):
-					if t.tank_id == "t34_85":
+					if c["turret_floor"] == "boxes":
 						# Floor boxes under rubber mats; one lid open showing the rounds.
 						K.box(parent, s * Vector3(0.98, 1, 0.98), p, m["equip"])
 						K.box(parent, Vector3(s.x * 0.98, 0.012, s.z * 0.98), p + Vector3(0, s.y * 0.5 + 0.006, 0), m["rubber"])

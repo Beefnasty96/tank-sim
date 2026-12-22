@@ -24,6 +24,45 @@ static func box(parent: Node3D, size: Vector3, pos: Vector3, m: Material, rot_de
 	b.size = size
 	return _add(parent, b, pos, rot_deg, m)
 
+## Many boxes as one mesh: list of [size, position, turn about X in degrees]. Much quicker
+## than separate boxes for things like hundreds of track links.
+static func boxes(parent: Node3D, list: Array, m: Material) -> void:
+	if list.is_empty():
+		return
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var tan := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	for e in list:
+		var half: Vector3 = e[0] * 0.5
+		var turn := Basis(Vector3.RIGHT, deg_to_rad(e[2]))
+		for axis in 3:
+			for side in [-1.0, 1.0]:
+				var out := Vector3.ZERO
+				out[axis] = side
+				var u := Vector3.ZERO
+				u[(axis + 1) % 3] = 1.0
+				var w := out.cross(u)
+				var base := v.size()
+				for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+					v.append(e[1] + turn * ((out + u * c.x + w * c.y) * half))
+					n.append(turn * out)
+					uv.append((c + Vector2.ONE) * 0.5)
+					var t := turn * u
+					tan.append_array([t.x, t.y, t.z, 1.0])
+				idx.append_array([base, base + 2, base + 1, base, base + 3, base + 2])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = n
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TANGENT] = tan
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_add(parent, mesh, Vector3.ZERO, Vector3.ZERO, m)
+
 ## Cylinder whose axis is Y by default; rot_deg turns it (Vector3(0,0,90) = axis along X).
 static func cyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3, m: Material,
 		rot_deg := Vector3.ZERO, segs := 16) -> MeshInstance3D:

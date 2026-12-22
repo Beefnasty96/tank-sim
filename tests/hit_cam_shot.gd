@@ -1,5 +1,5 @@
 ## Fakes three hits on the enemy (penetration, ricochet, non-penetration) and saves the
-## x-ray hit camera to /tmp/renders/hitcam_<n>.png (needs xvfb).
+## x-ray hit camera to /tmp/renders/hitcam_<n>.png (needs xvfb; add --fixed-fps 60 on a slow machine).
 extends SceneTree
 
 var main
@@ -45,6 +45,10 @@ func _process(_d: float) -> bool:
 	if frames == 3:
 		main.pick_player = main.tank_ids.find("m4a3_75w")
 		main.pick_enemy = main.tank_ids.find("panther_g")
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--target="):  # a known tank built from parts, such as p_tiger2
+				main.designs = [TankBuilder.preset(a.substr(9))]
+				main.pick_enemy = main.tank_ids.size()
 		main.pick_role = main.ROLE_CHOICES.find("gunner")
 		main._start_battle()
 	if frames == 10 + n * 120:

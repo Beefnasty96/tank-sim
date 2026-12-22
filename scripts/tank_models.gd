@@ -7,10 +7,13 @@ extends RefCounted
 
 const K := preload("res://scripts/mesh_kit.gd")
 
-static func has_model(id: String) -> bool:
-	return id in ["m4a3_75w", "t34_85", "panther_g"]
+static func has_model(t) -> bool:
+	return t.data.has("design") or t.tank_id in ["m4a3_75w", "t34_85", "panther_g"]
 
 static func build(t) -> void:
+	if t.data.has("design"):
+		CustomModels.build(t)
+		return
 	var c: Array = t.model["color"]
 	var base := Color(c[0], c[1], c[2])
 	var m := {
@@ -33,9 +36,21 @@ static func build(t) -> void:
 	t.gun_pivot.add_child(gun)
 	t.visuals.append_array([hull, tur, gun])
 	match t.tank_id:
-		"m4a3_75w": _sherman(hull, tur, gun, m)
-		"t34_85": _t34(hull, tur, gun, m)
-		"panther_g": _panther(hull, tur, gun, m)
+		"m4a3_75w":
+			sherman_hull(hull, m)
+			sherman_gear(hull, m)
+			sherman_turret(tur, m)
+			sherman_gun(gun, m)
+		"t34_85":
+			t34_hull(hull, m)
+			t34_gear(hull, m)
+			t34_turret(tur, m)
+			t34_gun(gun, m)
+		"panther_g":
+			panther_hull(hull, m)
+			panther_gear(hull, m)
+			panther_turret(tur, m)
+			panther_gun(gun, m)
 	for n in [hull, tur, gun]:
 		K.merge(n)
 
@@ -103,7 +118,7 @@ static func _shackle(parent: Node3D, pos: Vector3, m: Material, rot := Vector3.Z
 	K.box(h, Vector3(0.13, 0.025, 0.025), Vector3(0, -0.1, 0), m)
 	K.box(h, Vector3(0.16, 0.05, 0.06), Vector3(0, 0.03, 0.02), m)
 
-static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
+static func sherman_hull(hull: Node3D, m: Dictionary) -> void:
 	var roof := 1.92
 	var white := K.mat(Color(0.92, 0.92, 0.9))
 	# Lower hull between the tracks.
@@ -162,8 +177,10 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 		for bz in [0.4, 1.3]:
 			K.box(hull, Vector3(0.04, 0.3, 0.04), Vector3(tx0 - s * 0.01, 1.45, bz), m["base"])
 		# Stars on the hull sides.
-		K.star(hull, 0.3, Vector3(s * 1.318, 1.47, -0.55), Vector3(0, s * 90.0, 0), white)
-	K.star(hull, 0.26, Vector3(-0.35, 1.53, -2.345), Vector3(-133, 0, 0), white)
+		if not m.has("custom"):
+			K.star(hull, 0.3, Vector3(s * 1.318, 1.47, -0.55), Vector3(0, s * 90.0, 0), white)
+	if not m.has("custom"):
+		K.star(hull, 0.26, Vector3(-0.35, 1.53, -2.345), Vector3(-133, 0, 0), white)
 	# Engine deck (on the slope): hinged top plates, filler caps, the big rear grille doors.
 	var deck := Node3D.new()
 	deck.position = Vector3(0, roof, deck_start)
@@ -197,6 +214,8 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	for s in [-1.0, 1.0]:
 		K.box(hull, Vector3(0.18, 0.5, 0.36), Vector3(s * 0.88, 0.62, 2.4), m["base"])  # idler bracket
 		K.cyl(hull, 0.06, 0.06, 0.5, Vector3(s * 0.95, 0.4, 2.42), m["dark"], Vector3(0, 0, 90), 8)
+
+static func sherman_gear(hull: Node3D, m: Dictionary) -> void:
 	# Running gear: 420 mm track at x = 1.10, front sprocket, rear idler, three bogies.
 	var tx := 1.10
 	for s in [-1.0, 1.0]:
@@ -214,6 +233,8 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 			if z > -2.2 and z < 1.5:
 				K.box(hull, Vector3(0.42, 0.03, 0.05), Vector3(s * tx, 1.04, z), m["track"])
 
+static func sherman_turret(tur: Node3D, m: Dictionary) -> void:
+	var white := K.mat(Color(0.92, 0.92, 0.9))
 	# Rounded cast turret: tall, slightly narrower at the front, rounded overhang at the back.
 	var rings := [
 		[0.0, K.outline(0.94, 1.0, 0.95, 1.15, 2.2, 36)],
@@ -226,22 +247,26 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	]
 	K.loft(tur, rings, m["turret"])
 	# Commander's split hatch ring (right), loader's hatch (left), periscopes, .50 cal on a pintle.
-	K.cyl(tur, 0.34, 0.36, 0.08, Vector3(0.35, 0.95, 0.3), m["turret"])
-	K.box(tur, Vector3(0.3, 0.05, 0.58), Vector3(0.2, 1.01, 0.3), m["turret"], Vector3(0, 0, 18))
-	K.box(tur, Vector3(0.3, 0.05, 0.58), Vector3(0.52, 1.01, 0.3), m["turret"], Vector3(0, 0, -18))
+	if not m.has("custom"):
+		K.cyl(tur, 0.34, 0.36, 0.08, Vector3(0.35, 0.95, 0.3), m["turret"])
+		K.box(tur, Vector3(0.3, 0.05, 0.58), Vector3(0.2, 1.01, 0.3), m["turret"], Vector3(0, 0, 18))
+		K.box(tur, Vector3(0.3, 0.05, 0.58), Vector3(0.52, 1.01, 0.3), m["turret"], Vector3(0, 0, -18))
 	K.box(tur, Vector3(0.42, 0.05, 0.52), Vector3(-0.38, 0.94, 0.15), m["turret"])
 	_periscope(tur, Vector3(-0.45, 0.95, -0.32), m)
 	_periscope(tur, Vector3(0.32, 0.97, -0.3), m)
 	K.cyl(tur, 0.07, 0.08, 0.09, Vector3(0.0, 0.97, -0.05), m["turret"])  # roof ventilator
-	K.cyl(tur, 0.025, 0.03, 0.42, Vector3(0.55, 1.17, 0.62), m["metal"], Vector3.ZERO, 6)
-	K.box(tur, Vector3(0.11, 0.13, 0.5), Vector3(0.55, 1.42, 0.55), m["metal"])
-	_mg(tur, Vector3(0.55, 1.43, 0.32), 1.05, m["metal"])
-	K.box(tur, Vector3(0.14, 0.14, 0.2), Vector3(0.68, 1.34, 0.62), m["base"])  # ammo box
+	if not m.has("custom"):
+		K.cyl(tur, 0.025, 0.03, 0.42, Vector3(0.55, 1.17, 0.62), m["metal"], Vector3.ZERO, 6)
+		K.box(tur, Vector3(0.11, 0.13, 0.5), Vector3(0.55, 1.42, 0.55), m["metal"])
+		_mg(tur, Vector3(0.55, 1.43, 0.32), 1.05, m["metal"])
+		K.box(tur, Vector3(0.14, 0.14, 0.2), Vector3(0.68, 1.34, 0.62), m["base"])  # ammo box
 	K.cyl(tur, 0.05, 0.06, 0.06, Vector3(-0.25, 0.95, 0.95), m["dark"])  # antenna base
 	K.cyl(tur, 0.006, 0.006, 2.6, Vector3(-0.25, 2.24, 0.95), m["metal"], Vector3.ZERO, 4)
 	K.cyl(tur, 0.06, 0.06, 0.05, Vector3(-1.04, 0.5, -0.3), m["dark"], Vector3(0, 0, 90))  # pistol port
-	for s in [-1.0, 1.0]:
+	for s in ([-1.0, 1.0] if not m.has("custom") else []):
 		K.star(tur, 0.26, Vector3(s * 1.065, 0.45, 0.2), Vector3(0, s * 90.0, 0), white)
+
+static func sherman_gun(gun: Node3D, m: Dictionary) -> void:
 	# Gun: rotor shield set into the turret front, rounded M34 mantlet projecting forward,
 	# 75 mm M3, coax MG and telescope ports. Everything overlaps the turret so no gap shows.
 	K.box(gun, Vector3(0.98, 0.56, 0.42), Vector3(0, -0.02, 0.12), m["turret"])
@@ -265,7 +290,7 @@ static func _sherman(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 # Hull 6.10 m long, 3.00 m wide, 2.72 m high; 60° glacis, 40° upper sides, five 830 mm
 # Christie road wheels per side, rear drive sprocket, long cast turret with rear cupola.
 
-static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
+static func t34_hull(hull: Node3D, m: Dictionary) -> void:
 	var roof := 1.62
 	var fy := 0.95  # fender / sponson floor height
 	var hwb := 1.47  # upper hull half width at the fender line
@@ -317,11 +342,14 @@ static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 	for x in [-0.6, 0.6]:
 		K.cyl(hull, 0.075, 0.085, 0.22, Vector3(x, 1.0, 3.05), m["metal"], Vector3(80, 0, 0))
 	# External fuel drums lying on the rear side plates: two on the right, one on the left.
-	var dy := fy + 0.36
-	var dx := hwb - 0.36 * slope + 0.14
-	for z in [1.25, 2.25]:
-		K.cyl(hull, 0.2, 0.2, 0.8, Vector3(dx, dy + 0.06, z), m["dark"], Vector3(90, 0, 0), 14)
-	K.cyl(hull, 0.2, 0.2, 0.8, Vector3(-dx, dy + 0.06, 2.25), m["dark"], Vector3(90, 0, 0), 14)
+	if not m.has("custom"):
+		var dy := fy + 0.36
+		var dx := hwb - 0.36 * slope + 0.14
+		for z in [1.25, 2.25]:
+			K.cyl(hull, 0.2, 0.2, 0.8, Vector3(dx, dy + 0.06, z), m["dark"], Vector3(90, 0, 0), 14)
+		K.cyl(hull, 0.2, 0.2, 0.8, Vector3(-dx, dy + 0.06, 2.25), m["dark"], Vector3(90, 0, 0), 14)
+
+static func t34_gear(hull: Node3D, m: Dictionary) -> void:
 	# Running gear: 500 mm track centred at x = 1.25, five big 830 mm Christie wheels
 	# (track runs straight on top of them, no return rollers), front idler, rear sprocket.
 	var tx := 1.25
@@ -344,6 +372,7 @@ static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 		top.append(Vector2(wz + 0.25, 0.925))
 	_tracks(hull, tx, 0.5, _track_path(-2.72, 0.56, 0.41, 2.68, 0.6, 0.4, top, -2.3, 2.25), m)
 
+static func t34_turret(tur: Node3D, m: Dictionary) -> void:
 	# Turret: long cast shape, near-vertical sides, big rear bustle, flat roof.
 	# Top view from the blueprint: widest just behind the mantlet, sides taper to a narrower
 	# rounded rear; the bustle overhangs, so the bottom slice is shorter at the back.
@@ -356,11 +385,12 @@ static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 	]
 	K.loft(tur, rings, m["turret"])
 	# Commander's cupola (left rear) with vision slits and a hatch, two roof vents, loader periscope.
-	K.cyl(tur, 0.3, 0.32, 0.24, Vector3(-0.45, 0.9, 0.55), m["turret"])
-	K.cyl(tur, 0.28, 0.28, 0.05, Vector3(-0.45, 1.04, 0.55), m["dark"])
-	for i in 5:
-		var a := TAU * i / 5.0
-		K.box(tur, Vector3(0.08, 0.04, 0.03), Vector3(-0.45 + cos(a) * 0.32, 0.92, 0.55 + sin(a) * 0.32), m["glass"], Vector3(0, -rad_to_deg(a) + 90.0, 0))
+	if not m.has("custom"):
+		K.cyl(tur, 0.3, 0.32, 0.24, Vector3(-0.45, 0.9, 0.55), m["turret"])
+		K.cyl(tur, 0.28, 0.28, 0.05, Vector3(-0.45, 1.04, 0.55), m["dark"])
+		for i in 5:
+			var a := TAU * i / 5.0
+			K.box(tur, Vector3(0.08, 0.04, 0.03), Vector3(-0.45 + cos(a) * 0.32, 0.92, 0.55 + sin(a) * 0.32), m["glass"], Vector3(0, -rad_to_deg(a) + 90.0, 0))
 	for z in [0.95, 1.2]:
 		K.cyl(tur, 0.06, 0.07, 0.1, Vector3(0.0, 0.85, z), m["dark"])
 		K.sphere(tur, 0.13, 0.12, Vector3(0.0, 0.9, z), m["turret"], true)
@@ -369,6 +399,8 @@ static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 	_periscope(tur, Vector3(-0.45, 0.84, -0.25), m)
 	for s in [-1.0, 1.0]:  # grab rails
 		K.box(tur, Vector3(0.03, 0.03, 1.2), Vector3(s * 1.0, 0.55, 0.2), m["dark"])
+
+static func t34_gun(gun: Node3D, m: Dictionary) -> void:
 	# Gun: curved cast mantlet, 85 mm ZiS-S-53 (no muzzle brake), coaxial DT.
 	K.cyl(gun, 0.34, 0.34, 0.8, Vector3(0, -0.02, 0.05), m["turret"], Vector3(0, 0, 90), 16)
 	K.box(gun, Vector3(0.7, 0.52, 0.34), Vector3(0, -0.02, -0.15), m["turret"])
@@ -381,7 +413,7 @@ static func _t34(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
 # Hull 6.87 m long, 3.27 m wide, 2.99 m high; 55° glacis, 30° sides, eight 860 mm
 # interleaved road wheels per side, front sprocket, no side skirts (as in Chris's references).
 
-static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> void:
+static func panther_hull(hull: Node3D, m: Dictionary) -> void:
 	var roof := 1.95
 	var fy := 1.08  # fender line where the sloped side plates start
 	var hwb := 1.6
@@ -437,6 +469,8 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 		K.cyl(hull, 0.12, 0.12, 0.35, Vector3(x, 1.25, 3.4), m["dark"])
 	for x in [-1.0, 1.0]:
 		K.box(hull, Vector3(0.55, 0.42, 0.3), Vector3(x, 1.28, 3.38), m["base"], Vector3(-30, 0, 0))  # stowage bins
+
+static func panther_gear(hull: Node3D, m: Dictionary) -> void:
 	# Running gear: 660 mm track centred at x = 1.30, 8 interleaved 860 mm wheels per side.
 	var tx := 1.30
 	for s in [-1.0, 1.0]:
@@ -452,6 +486,7 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	var top := PackedVector2Array([Vector2(-2.6, 1.0), Vector2(-1.0, 0.98), Vector2(1.0, 0.97), Vector2(2.2, 0.98)])
 	_tracks(hull, tx, 0.66, _track_path(-3.0, 0.82, 0.44, 2.45, 0.62, 0.4, top, -2.45, 1.95), m)
 
+static func panther_turret(tur: Node3D, m: Dictionary) -> void:
 	# Turret: narrow curved front plate, sides sloped 25° that widen toward the rear,
 	# roof dropping slightly toward the front.
 	var rings := [
@@ -461,15 +496,18 @@ static func _panther(hull: Node3D, tur: Node3D, gun: Node3D, m: Dictionary) -> v
 	]
 	K.loft(tur, rings, m["turret"], false)
 	# Commander's cast cupola with seven periscopes and AA ring, loader hatch, rear escape hatch.
-	K.cyl(tur, 0.36, 0.4, 0.25, Vector3(-0.36, 0.93, 0.6), m["turret"])
-	K.cyl(tur, 0.32, 0.32, 0.05, Vector3(-0.36, 1.07, 0.6), m["dark"])
-	for i in 7:
-		var a := TAU * i / 7.0
-		K.box(tur, Vector3(0.09, 0.07, 0.04), Vector3(-0.36 + cos(a) * 0.39, 0.97, 0.6 + sin(a) * 0.39), m["glass"], Vector3(0, -rad_to_deg(a) + 90.0, 0))
-	K.cyl(tur, 0.44, 0.44, 0.02, Vector3(-0.36, 1.1, 0.6), m["metal"], Vector3.ZERO, 20)
+	if not m.has("custom"):
+		K.cyl(tur, 0.36, 0.4, 0.25, Vector3(-0.36, 0.93, 0.6), m["turret"])
+		K.cyl(tur, 0.32, 0.32, 0.05, Vector3(-0.36, 1.07, 0.6), m["dark"])
+		for i in 7:
+			var a := TAU * i / 7.0
+			K.box(tur, Vector3(0.09, 0.07, 0.04), Vector3(-0.36 + cos(a) * 0.39, 0.97, 0.6 + sin(a) * 0.39), m["glass"], Vector3(0, -rad_to_deg(a) + 90.0, 0))
+		K.cyl(tur, 0.44, 0.44, 0.02, Vector3(-0.36, 1.1, 0.6), m["metal"], Vector3.ZERO, 20)
 	K.box(tur, Vector3(0.5, 0.04, 0.55), Vector3(0.38, 0.84, 0.0), m["dark"])
 	_periscope(tur, Vector3(0.4, 0.84, -0.32), m)  # loader's periscope
 	K.cyl(tur, 0.25, 0.25, 0.05, Vector3(0, 0.42, 1.34), m["dark"], Vector3(79, 0, 0))
+
+static func panther_gun(gun: Node3D, m: Dictionary) -> void:
 	# Gun: Ausf. G mantlet, a half-round cast shield with a flat back sitting against the turret
 	# front plate, small chin lip below; 7.5 cm KwK 42 L/70 with double-baffle muzzle brake.
 	var half := PackedVector2Array()

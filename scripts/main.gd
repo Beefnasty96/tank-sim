@@ -4,15 +4,25 @@ extends Node3D
 const TankScript := preload("res://scripts/tank.gd")
 const AIDriver := preload("res://scripts/ai_driver.gd")
 const ViewerScript := preload("res://scripts/viewer.gd")
+const GarageScript := preload("res://scripts/garage.gd")
 var viewer
+var garage
 
-enum State { MENU, BATTLE, OVER, VIEWER }
+enum State { MENU, BATTLE, OVER, VIEWER, GARAGE, BRIEF }
 
 var state := State.MENU
 var autoplay := false
 var tank_ids: Array = []
 var pick_player := 0
-var pick_enemy := 2
+var pick_enemy := -1  # -1: the enemy designs its own tank for every battle
+var pick_strength := 1  # index into STRENGTHS, for the enemy's own designs
+const STRENGTHS := [["Easy", 0.8], ["Even", 1.0], ["Hard", 1.2], ["Very hard", 1.45]]
+var designs: Array = []  # the player's own tanks; they follow the historical ones in the pickers
+var enemy_design := {}   # what the enemy built for this battle
+var player_id := ""
+var enemy_id := ""
+var over_time := 0.0
+var menu_note := ""
 var pick_role := 4  # index into ROLE_CHOICES
 var menu_row := 0
 const ROLE_CHOICES := ["commander", "gunner", "driver", "loader", "random"]
@@ -67,13 +77,22 @@ var log_lines: Array[String] = []
 func _ready() -> void:
 	autoplay = "--autoplay" in OS.get_cmdline_user_args()
 	tank_ids = TankDB.tank_ids()
+	_load_designs()
 	_setup_inputs()
 	_build_environment()
 	_build_ui()
 	if autoplay:
-		pick_player = randi() % tank_ids.size()
-		pick_enemy = randi() % tank_ids.size()
-		_start_battle()
+		player_id = tank_ids[randi() % tank_ids.size()]
+		enemy_id = tank_ids[randi() % tank_ids.size()]
+		if "--custom" in OS.get_cmdline_user_args():
+			# Two design bureaus against each other, at even points.
+			var rng := RandomNumberGenerator.new()
+			rng.randomize()
+			var d := EnemyDesigner.design(rng, rng.randf_range(150.0, 500.0))
+			player_id = TankBuilder.register(d)
+			enemy_design = EnemyDesigner.design(rng, EnemyDesigner.tank_points(player_id), "", TankDB.tank(player_id))
+			enemy_id = TankBuilder.register(enemy_design)
+		_fight()
 	else:
 		_show_menu()
 
@@ -228,7 +247,24 @@ func _block(pos: Vector3, size: Vector3, yaw: float, mat: Material) -> void:
 
 # ---------------------------------------------------------------- battle
 
+## Fights with whatever the menu pickers say, without the briefing.
 func _start_battle() -> void:
+	player_id = _picked_id(pick_player)
+	enemy_design = {}
+	if pick_enemy >= 0:
+		enemy_id = _picked_id(pick_enemy)
+	else:
+		_draw_up_enemy()
+	_fight()
+
+## The enemy's design bureau answers your tank.
+func _draw_up_enemy() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	enemy_design = EnemyDesigner.for_battle(player_id, STRENGTHS[pick_strength][1], rng)
+	enemy_id = TankBuilder.register(enemy_design)
+
+func _fight() -> void:
 	_build_battlefield()
 	ais.clear()
 	log_lines.clear()
@@ -239,11 +275,11 @@ func _start_battle() -> void:
 	free_look_yaw = 0.0
 	free_look_pitch = 0.0
 	player = TankScript.new()
-	player.setup(tank_ids[pick_player], 0)
+	player.setup(player_id, 0)
 	world_root.add_child(player)
 	player.global_position = Vector3(randf_range(-200, 200), 0.2, 600)
 	enemy = TankScript.new()
-	enemy.setup(tank_ids[pick_enemy], 1)
+	enemy.setup(enemy_id, 1)
 	world_root.add_child(enemy)
 	enemy.global_position = Vector3(randf_range(-300, 300), 0.2, -600)
 	enemy.rotation.y = PI
@@ -259,6 +295,8 @@ func _start_battle() -> void:
 	ais.append(AIDriver.new(enemy, player))
 	player_ai = AIDriver.new(player, enemy)
 	ais.append(player_ai)
+	for ai in ais:
+		ai.pick_ammo = ai.tank.data.has("design")
 	role = ROLE_CHOICES[pick_role]
 	if role == "random":
 		role = ["commander", "gunner", "driver", "loader"][randi() % 4]
@@ -278,6 +316,7 @@ func _assign_role(r: String, first: bool) -> void:
 	player_ai.do_drive = r != "driver"
 	player_ai.do_gun = r != "gunner"
 	player_ai.player_commands = r == "commander"
+	player_ai.pick_ammo = player.data.has("design") and r in ["driver", "ai"]  # otherwise you call the round
 	player.manual_loading = r == "loader"
 	player.hatch_open = r != "commander"  # you start buttoned up; X opens the hatch
 	player_ai.order = AIDriver.Order.NONE
@@ -320,9 +359,18 @@ func _on_knocked_out(t) -> void:
 		return
 	state = State.OVER
 	loading = false
+	over_time = 0.0
+	loader_label.text = ""
+	radio_label.text = ""
 	var won: bool = t == enemy
 	center_label.text = ("VICTORY\n%s knocked out" if won else "DEFEAT\nYour %s was knocked out") % t.display_name
-	center_label.text += "\n\nPress Start for the menu"
+	if not enemy_design.is_empty():
+		center_label.text += "\n" + _enemy_card()
+		center_label.text += "\nA: next battle, they bring a new design     Y: copy this one to your garage     Start: menu"
+	else:
+		center_label.text += "\n\nA: fight again     Start: menu"
+	if not autoplay:
+		EnemyDesigner.remember(player_id, won)
 	if autoplay:
 		print("RESULT: %s after %.0f s, crew lost: player %d, enemy %d" % ["player won" if won else "enemy won",
 			battle_time, player.crew_out_count(), enemy.crew_out_count()])
@@ -359,9 +407,10 @@ func _radio(line: String) -> void:
 # ---------------------------------------------------------------- per frame
 
 func _physics_process(delta: float) -> void:
-	if state == State.MENU or state == State.VIEWER:
+	if state not in [State.BATTLE, State.OVER]:
 		return
 	battle_time += delta
+	over_time += delta
 	for ai in ais:
 		ai.update(delta)
 	if autoplay:
@@ -479,9 +528,9 @@ func _loader_game(delta: float) -> void:
 		load_wait = player.reload_time() * 0.22 * player.loader_factor()
 
 func _process(delta: float) -> void:
-	if state == State.VIEWER:
+	if state in [State.VIEWER, State.GARAGE]:
 		return
-	if state == State.MENU:
+	if state in [State.MENU, State.BRIEF]:
 		camera.position = Vector3(cos(Time.get_ticks_msec() * 0.0001) * 60, 25, sin(Time.get_ticks_msec() * 0.0001) * 60)
 		camera.look_at(Vector3.ZERO)
 		return
@@ -498,8 +547,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		if viewer.handle_input(event):
 			_close_viewer()
 		return
+	if state == State.GARAGE:
+		if garage.handle_input(event):
+			_close_garage()
+		return
+	if state == State.BRIEF:
+		if event.is_action_pressed("pick_ok"):
+			_fight()
+		elif event.is_action_pressed("btn_b") or event.is_action_pressed("menu"):
+			_show_menu()
+		return
 	if event.is_action_pressed("menu"):
 		_show_menu()
+		return
+	if state == State.OVER and over_time > 1.2:  # not by accident on the last button press
+		if event.is_action_pressed("pick_ok"):
+			hud_root.visible = false
+			_go_to_battle()
+		elif event.is_action_pressed("switch_ammo") and not enemy_design.is_empty():
+			_copy_enemy_design()
 		return
 	if state != State.BATTLE or not player.alive:
 		return
@@ -563,27 +629,121 @@ func _close_viewer() -> void:
 		viewer = null
 	_show_menu()
 
+func _open_garage() -> void:
+	state = State.GARAGE
+	menu_label.visible = false
+	hud_root.visible = false
+	if world_root:
+		world_root.queue_free()
+		world_root = null
+	garage = GarageScript.new()
+	add_child(garage)
+	garage.leave.connect(_close_garage)
+	garage.setup(camera, ui)
+
+func _close_garage() -> void:
+	var at := -1
+	if garage:
+		at = garage.chosen()
+		garage.close()
+		garage = null
+	_load_designs()
+	if at >= 0:
+		pick_player = tank_ids.size() + at  # you probably want to drive the one you worked on
+		menu_row = MENU_ROWS.find("start")
+	_show_menu()
+
+func _load_designs() -> void:
+	designs = DesignStore.load_all()
+	pick_player = clampi(pick_player, 0, tank_ids.size() + designs.size() - 1)
+	pick_enemy = clampi(pick_enemy, -1, tank_ids.size() + designs.size() - 1)
+
+## Tank id for a place in the pickers: historical tanks first, then your own designs.
+func _picked_id(i: int) -> String:
+	return tank_ids[i] if i < tank_ids.size() else TankBuilder.register(designs[i - tank_ids.size()])
+
+const MENU_ROWS := ["player", "role", "enemy", "strength", "start", "garage", "viewer"]
+
 func _menu_input(event: InputEvent) -> void:
-	var rows := 5
+	var rows := MENU_ROWS.size()
 	if event.is_action_pressed("pick_up"):
 		menu_row = (menu_row + rows - 1) % rows
 	elif event.is_action_pressed("pick_down"):
 		menu_row = (menu_row + 1) % rows
 	elif event.is_action_pressed("pick_left") or event.is_action_pressed("pick_right"):
 		var d := 1 if event.is_action_pressed("pick_right") else -1
-		match menu_row:
-			0: pick_player = posmod(pick_player + d, tank_ids.size())
-			1: pick_role = posmod(pick_role + d, ROLE_CHOICES.size())
-			2: pick_enemy = posmod(pick_enemy + d, tank_ids.size())
-	elif event.is_action_pressed("pick_ok") and menu_row == 3:
-		_start_battle()
-		return
-	elif event.is_action_pressed("pick_ok") and menu_row == 4:
-		_open_viewer()
-		return
+		var tanks := tank_ids.size() + designs.size()
+		menu_note = ""
+		match MENU_ROWS[menu_row]:
+			"player": pick_player = posmod(pick_player + d, tanks)
+			"role": pick_role = posmod(pick_role + d, ROLE_CHOICES.size())
+			"enemy": pick_enemy = posmod(pick_enemy + 1 + d, tanks + 1) - 1
+			"strength": pick_strength = posmod(pick_strength + d, STRENGTHS.size())
 	elif event.is_action_pressed("pick_ok"):
-		menu_row = 3
+		match MENU_ROWS[menu_row]:
+			"start":
+				_go_to_battle()
+				return
+			"garage":
+				_open_garage()
+				return
+			"viewer":
+				_open_viewer()
+				return
+			_:
+				menu_row = MENU_ROWS.find("start")
+	else:
+		return
 	_show_menu()
+
+## Checks both tanks, has the enemy draw up its design and shows what your scouts know of it.
+func _go_to_battle() -> void:
+	player_id = _picked_id(pick_player)
+	for id in [player_id] + ([_picked_id(pick_enemy)] if pick_enemy >= 0 else []):
+		var t := TankDB.tank(id)
+		if t.has("stats") and not t["stats"]["problems"].is_empty():
+			menu_note = "%s can't go to battle. %s. Lighten it in the garage." % [t["name"], t["stats"]["problems"][0]]
+			_show_menu()
+			return
+	menu_note = ""
+	if pick_enemy >= 0:
+		enemy_design = {}
+		enemy_id = _picked_id(pick_enemy)
+		_fight()
+		return
+	_draw_up_enemy()
+	state = State.BRIEF
+	hud_root.visible = false
+	menu_label.visible = true
+	var t := TankDB.tank(enemy_id)
+	var info: Dictionary = EnemyDesigner.DOCTRINES[enemy_design["doctrine"]]
+	var mass := float(t["mass_t"]) * randf_range(0.88, 1.12)
+	menu_label.text = "ENEMY REPORT\n\nThey have fielded a new design: %s\n%s. %s\n\nScouts say: %s tank, about %d tonnes, with a %s gun.\nHull like the %s, turret like the %s.\n\nYour tank: %s\n\nA: roll out     B: back to the menu" % [
+		t["name"], info["name"], info["about"], t["stats"]["class"].to_lower(), int(round(mass / 5.0) * 5),
+		"small" if t["gun"]["caliber_mm"] < 60 else ("medium" if t["gun"]["caliber_mm"] < 86 else ("big" if t["gun"]["caliber_mm"] < 110 else "huge")),
+		_short(TankBuilder.picked(enemy_design, "hull")["name"], " hull"), _short(TankBuilder.picked(enemy_design, "turret")["name"], " turret"),
+		TankDB.tank(player_id)["name"]]
+
+static func _short(name: String, end: String) -> String:
+	return name.trim_suffix(end)
+
+## What the enemy's own design turned out to be, shown after the battle.
+func _enemy_card() -> String:
+	var t := TankDB.tank(enemy_id)
+	var st: Dictionary = t["stats"]
+	var part := func(slot: String) -> String: return TankBuilder.picked(enemy_design, slot)["name"]
+	return "%s: %s, %.1f t, %d km/h, %d points\n%s, %s, %s\nFront %d mm effective, gun %d mm at 500 m\n" % [
+		t["name"], EnemyDesigner.DOCTRINES[enemy_design["doctrine"]]["name"].to_lower(), t["mass_t"], t["top_speed_kmh"], st["points"],
+		part.call("hull"), part.call("turret"), part.call("gun"), st["front_mm"], st["pen_500"]]
+
+func _copy_enemy_design() -> void:
+	var at := DesignStore.add(enemy_design)
+	if at < 0:
+		center_label.text += "\nYour garage is full. Delete a tank there first."
+		return
+	_load_designs()
+	var line := "\n%s is now in your garage." % designs[at]["name"]
+	center_label.text = center_label.text.replace("     Y: copy this one to your garage", "") + line
 
 ## First person only: you see what your crewman sees from his real seat in the tank.
 func _update_camera() -> void:
@@ -626,7 +786,8 @@ func _update_camera() -> void:
 		"gunner":
 			# Through the gun sight: low power normally, L2 for high power. Own gun is not in view.
 			look = player.barrel_dir()
-			target_fov = 9.0 if aim_mode else 22.0
+			var sight: Dictionary = player.data.get("sight", {"low_fov": 22.0, "high_fov": 9.0})
+			target_fov = float(sight["high_fov"] if aim_mode else sight["low_fov"])
 			camera.cull_mask = 0xFFFFF & ~OWN_TANK_LAYER & ~TankScript.INTERIOR_LAYER
 		"loader":
 			# Loader's periscope, turned with the right stick.
@@ -728,9 +889,13 @@ func _build_ui() -> void:
 	menu_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	menu_label.add_theme_font_size_override("font_size", 28)
+	menu_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	menu_label.add_theme_font_size_override("font_size", 22)
 	menu_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	menu_label.add_theme_constant_override("outline_size", 8)
+	var shade := StyleBoxFlat.new()  # keeps the text readable against the sky
+	shade.bg_color = Color(0.05, 0.06, 0.05, 0.6)
+	menu_label.add_theme_stylebox_override("normal", shade)
 	ui.add_child(menu_label)
 
 	hud_root = Control.new()
@@ -765,7 +930,7 @@ func _build_ui() -> void:
 	help_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	help_label.position = Vector2(-20, -60)
 	help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	center_label = _hud_label(40)
+	center_label = _hud_label(26)
 	center_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -800,15 +965,25 @@ func _show_menu() -> void:
 	hud_root.visible = false
 	menu_label.visible = true
 	var role_name: String = "Random (assigned)" if ROLE_CHOICES[pick_role] == "random" else TankScript.ROLE_NAMES[ROLE_CHOICES[pick_role]]
-	var rows := [
-		"Your tank:   ◀  %s  ▶" % TankDB.tank(tank_ids[pick_player])["name"],
-		"Your crew role:   ◀  %s  ▶" % role_name,
-		"Enemy:   ◀  %s  ▶" % TankDB.tank(tank_ids[pick_enemy])["name"],
-		"START BATTLE",
-		"TANK VIEWER",
-	]
+	var enemy_name := "their own design, new every battle"
+	if pick_enemy >= 0:
+		enemy_name = _picker_name(pick_enemy)
+	var rows := {
+		"player": "Your tank:   ◀  %s  ▶" % _picker_name(pick_player),
+		"role": "Your crew role:   ◀  %s  ▶" % role_name,
+		"enemy": "Enemy:   ◀  %s  ▶" % enemy_name,
+		"strength": "Enemy strength:   ◀  %s  ▶" % STRENGTHS[pick_strength][0] if pick_enemy < 0 else "Enemy strength:   as built",
+		"start": "START BATTLE",
+		"garage": "GARAGE: build your own tank",
+		"viewer": "TANK VIEWER",
+	}
 	var txt := "TANK SIM 1944\n\n"
-	for i in rows.size():
-		txt += ("▶ " if i == menu_row else "   ") + rows[i] + "\n\n"
-	txt += "\nD-pad: choose   A: confirm\nYou crew one station. The AI crews the rest."
+	for i in MENU_ROWS.size():
+		txt += ("▶ " if i == menu_row else "   ") + rows[MENU_ROWS[i]] + "\n\n"
+	txt += "D-pad: choose   A: confirm\n" + (menu_note if menu_note != "" else "You crew one station. The AI crews the rest.")
 	menu_label.text = txt
+
+func _picker_name(i: int) -> String:
+	var id := _picked_id(i)
+	var t := TankDB.tank(id)
+	return "%s  (%s%d points)" % [t["name"], "yours, " if i >= tank_ids.size() else "", EnemyDesigner.tank_points(id)]

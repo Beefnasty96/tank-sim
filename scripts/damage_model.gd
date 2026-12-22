@@ -27,7 +27,7 @@ func _build() -> void:
 	var floor_y := float(md["clearance"]) + 0.12
 	var roof := float(md["clearance"]) + float(md["hull_height"])
 	var tz := float(md.get("turret_z", 0.0))
-	var inner := hw * 0.5 - 0.5  # inside face of the hull side, over the tracks
+	var inner := float(md.get("upper_width", hw)) * 0.5 - 0.5  # inside face of the hull side, over the tracks
 	# Crew: a seated man is about 0.4 x 0.85 x 0.45 m; head at his station's eye point.
 	for r in ["driver", "radio"]:
 		var e: Array = md.get("driver_eye", [-0.5, 1.8, -1.8])
@@ -49,7 +49,11 @@ func _build() -> void:
 	# Engine and transmission.
 	var front_trans: bool = lay.get("transmission", "rear") == "front"
 	var eng_z := hl * 0.5 - (1.0 if front_trans else 1.45)
-	_add("engine", "engine", tank, Vector3(0, floor_y + 0.45, eng_z), Vector3(1.1, 0.85, 1.3))
+	var eng_len := 1.3
+	if md.has("engine_box"):  # custom hulls: the engine fills the bay behind the firewall
+		eng_z = float(md["engine_box"][0])
+		eng_len = float(md["engine_box"][1])
+	_add("engine", "engine", tank, Vector3(0, floor_y + 0.45, eng_z), Vector3(1.1, 0.85, eng_len))
 	if front_trans:
 		_add("transmission", "transmission", tank, Vector3(0, floor_y + 0.3, -hl * 0.5 + 0.85), Vector3(1.0, 0.55, 0.65))
 	else:
@@ -60,7 +64,7 @@ func _build() -> void:
 			_add("fuel_side_%s" % ("r" if s > 0 else "l"), "fuel", tank, Vector3(s * inner, roof - 0.4, tz + 0.5), Vector3(0.32, 0.5, 1.3))
 	else:
 		for s in [-1.0, 1.0]:
-			_add("fuel_rear_%s" % ("r" if s > 0 else "l"), "fuel", tank, Vector3(s * 0.8, floor_y + 0.4, eng_z), Vector3(0.35, 0.7, 1.2))
+			_add("fuel_rear_%s" % ("r" if s > 0 else "l"), "fuel", tank, Vector3(s * 0.8, floor_y + 0.4, eng_z), Vector3(0.35, 0.7, eng_len - 0.1))
 	# Ammunition.
 	var racks: Array = lay.get("ammo", ["floor"])
 	if "floor" in racks:
@@ -70,7 +74,7 @@ func _build() -> void:
 		for s in [-1.0, 1.0]:
 			_add("ammo_sponson_%s" % ("r" if s > 0 else "l"), "ammo", tank, Vector3(s * inner, roof - 0.35, tz + 0.1), Vector3(0.34, 0.42, 1.5))
 	if "turret_rear" in racks:
-		_add("ammo_turret", "ammo", tank.turret, Vector3(0, 0.45, float(md["turret_length"]) * 0.5 - 0.35), Vector3(1.1, 0.3, 0.3))
+		_add("ammo_turret", "ammo", tank.turret, Vector3(0, minf(0.45, float(md["turret_height"]) * 0.5), float(md["turret_length"]) * 0.5 + float(md.get("turret_shift", 0.0)) - 0.35), Vector3(1.1, 0.3, 0.3))
 
 ## World-space centre of a module right now (turret parts follow the turret).
 func module_world_xf(m: Dictionary) -> Transform3D:
@@ -149,7 +153,7 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 			break
 		var m: Dictionary = h[0]
 		travelled += float(h[1])
-		_damage(m, 3 if kind != "APCR" else 2, "shell", rng, out)
+		_damage(m, 2 if kind in ["APCR", "APDS"] else 3, "shell", rng, out)
 		skip.append(m)
 		if m["kind"] in ["engine", "transmission", "breech"]:
 			shell_len = travelled  # stopped by heavy machinery
@@ -159,8 +163,9 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 	burst_at = minf(burst_at, shell_len)  # a shell stopped by the engine bursts where it stopped
 	# 2. Spall: a cone of armour fragments driven off the back of the plate.
 	var n_spall := int(clampf(3.0 + thickness_mm * 0.08 + excess_mm * 0.04 + cal * 0.03, 4.0, 22.0))
-	if kind == "APCR":
-		n_spall = int(n_spall * 0.6)  # small core, narrow cone
+	if kind in ["APCR", "APDS", "HEAT"]:
+		n_spall = int(n_spall * 0.6)  # small core or thin jet, narrow cone
+	n_spall = int(n_spall * float(tank.data.get("spall_factor", 1.0)))  # brittle steel throws more splinters
 	var cone := deg_to_rad(18.0 + minf(obliquity_deg, 50.0) * 0.25)
 	var side := d.cross(Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT).normalized()
 	for i in n_spall:
@@ -205,6 +210,7 @@ func _damage(m: Dictionary, dmg: int, source: String, rng: RandomNumberGenerator
 			var p: float = {"shell": 0.55, "blast": 0.5, "fragment": 0.22}.get(source, 0.1)
 			if tank.model.get("wet_stowage", false):
 				p *= 0.6
+			p *= float(tank.data.get("detonation_factor", 1.0))
 			m["state"] = "damaged"
 			if rng.randf() < p:
 				m["state"] = "destroyed"
@@ -213,7 +219,7 @@ func _damage(m: Dictionary, dmg: int, source: String, rng: RandomNumberGenerator
 		"fuel":
 			m["hp"] -= dmg
 			m["state"] = "destroyed" if m["hp"] <= 0 else "damaged"
-			if rng.randf() < ({"shell": 0.35, "fragment": 0.18}.get(source, 0.08) as float):
+			if rng.randf() < ({"shell": 0.35, "fragment": 0.18}.get(source, 0.08) as float) * float(tank.data.get("fire_factor", 1.0)):
 				out["events"].append("fire")
 			return
 	m["hp"] -= dmg

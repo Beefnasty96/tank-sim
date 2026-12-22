@@ -1,4 +1,4 @@
-## Loads tank, gun and ammunition data from data/tanks.json.
+## Loads tank, gun and ammunition data from data/tanks.json, and holds custom tanks.
 class_name TankDB
 extends RefCounted
 
@@ -11,9 +11,24 @@ static func data() -> Dictionary:
 		var f := FileAccess.open(DATA_PATH, FileAccess.READ)
 		assert(f != null, "Cannot open " + DATA_PATH)
 		_data = JSON.parse_string(f.get_as_text())
+		# Shells for the guns in the custom tank parts list.
+		var parts := TankBuilder.data()
+		_data["ammo"].merge(parts["ammo"])
+		_data["ammo_types"].merge(parts["ammo_types"])
 	return _data
 
+## Tanks put together from parts this session: id -> tank data (see TankBuilder).
+static var _custom: Dictionary = {}
+
+static func add_custom(id: String, d: Dictionary) -> void:
+	_custom[id] = d
+
+static func has_tank(id: String) -> bool:
+	return _custom.has(id) or data()["tanks"].has(id)
+
 static func tank(id: String) -> Dictionary:
+	if _custom.has(id):
+		return _custom[id]
 	return data()["tanks"][id]
 
 static func tank_ids() -> Array:

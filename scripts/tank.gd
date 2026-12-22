@@ -1,4 +1,4 @@
-## A tank built from data/tanks.json: faceted hull and turret made of armor plates,
+## A tank built from data/tanks.json (or put together in the garage, see tank_builder.gd): faceted hull and turret made of armor plates,
 ## each plate a collider tagged with its armor zone so shells can work out what they hit.
 class_name Tank
 extends CharacterBody3D
@@ -134,7 +134,7 @@ func _armor_angle(zone: String) -> float:
 var visuals: Array[Node3D] = []
 
 func _build() -> void:
-	var detailed := TankModels.has_model(tank_id)
+	var detailed := TankModels.has_model(self)
 	var c: Array = model["color"]
 	var base_col := Color(c[0], c[1], c[2])
 	var hull_mat := _mat(base_col)
@@ -143,6 +143,7 @@ func _build() -> void:
 
 	var L: float = model["hull_length"]
 	var W: float = model["hull_width"]
+	var WU: float = model.get("upper_width", W)  # some hulls are narrower than their tracks up top
 	var WL: float = model["lower_width"]
 	var H: float = model["hull_height"]
 	var cl: float = model["clearance"]
@@ -171,23 +172,39 @@ func _build() -> void:
 	var front := -L * 0.5
 	var rear := L * 0.5
 	var nose := Vector3(0, cl + hl, front)
-	_plate(hull, "hull_front_upper", nose, Vector3(0, top, front + du), W, X, -Z, hull_mat)
+	if model.has("pike_deg"):
+		# Pike nose (IS-3): two plates swept back from a centre ridge.
+		var pk := deg_to_rad(float(model["pike_deg"]))
+		for s in [-1.0, 1.0]:
+			var face := Vector3(s * sin(pk), 0, -cos(pk))
+			var low := Vector3(s * WU * 0.25, cl + hl, front + WU * 0.25 * tan(pk))
+			_plate(hull, "hull_front_upper", low, low + Vector3(0, hu, 0) - face * (hu * tan(_armor_angle("hull_front_upper"))),
+				WU * 0.5 / cos(pk) + 0.1, Vector3(cos(pk), 0, s * sin(pk)), face, hull_mat)
+	else:
+		# Older hulls have a shelf between the nose and an upright driver's plate.
+		var step: float = model.get("front_step", 0.0)
+		var foot := nose
+		if step > 0.0:
+			foot = nose + Vector3(0, 0.08, step)
+			_plate(hull, "hull_front_lower", nose, foot, WU, X, Vector3.UP, hull_mat)
+			du += step
+		_plate(hull, "hull_front_upper", foot, Vector3(0, top, front + du), WU, X, -Z, hull_mat)
 	_plate(hull, "hull_front_lower", Vector3(0, cl, front + dl), nose, WL, X, -Z, hull_mat)
-	_plate(hull, "hull_rear", Vector3(0, cl, rear), Vector3(0, top, rear - dr), W, X, Z, hull_mat)
+	_plate(hull, "hull_rear", Vector3(0, cl, rear), Vector3(0, top, rear - dr), WU, X, Z, hull_mat)
 
 	# Sides: lower hull sits between the tracks, upper hull (sponsons) spans the full width.
 	var side_len := L - du * 0.15 - dr * 0.15
 	var side_z := (du - dr) * 0.075
-	var hs := H * 0.45
+	var hs := H * float(model.get("sponson_frac", 0.45))
 	var su := H - hs
-	var inset := minf(su * tan(_armor_angle("hull_side_upper")), W * 0.15)
+	var inset := minf(su * tan(_armor_angle("hull_side_upper")), WU * 0.15)
 	var inl := minf(hs * tan(_armor_angle("hull_side_lower")), WL * 0.1)
 	for s in [-1.0, 1.0]:
 		var o := Vector3(s, 0, 0)
 		_plate(hull, "hull_side_lower", Vector3(s * (WL * 0.5 - inl), cl, side_z),
 			Vector3(s * WL * 0.5, cl + hs, side_z), side_len, Z, o, hull_mat)
-		_plate(hull, "hull_side_upper", Vector3(s * W * 0.5, cl + hs, side_z),
-			Vector3(s * (W * 0.5 - inset), top, side_z), side_len, Z, o, hull_mat)
+		_plate(hull, "hull_side_upper", Vector3(s * WU * 0.5, cl + hs, side_z),
+			Vector3(s * (WU * 0.5 - inset), top, side_z), side_len, Z, o, hull_mat)
 		if detailed:
 			continue
 		# Track run (visual only).
@@ -199,7 +216,7 @@ func _build() -> void:
 		trk.position = Vector3(s * (WL * 0.5 + (W - WL) * 0.25), (cl + hs) * 0.5, 0)
 		hull.add_child(trk)
 	# Roof.
-	var roof_w := W - inset * 2.0
+	var roof_w := WU - inset * 2.0
 	_plate(hull, "hull_roof", Vector3(0, top, front + du), Vector3(0, top, rear - dr), roof_w, X, Vector3.UP, hull_mat)
 
 	# Turret.
@@ -210,15 +227,16 @@ func _build() -> void:
 	var tw: float = model["turret_width"]
 	var tl: float = model["turret_length"]
 	var th: float = model["turret_height"]
-	var tf := tan(_armor_angle("turret_front")) * th
+	var tf := minf(tan(_armor_angle("turret_front")) * th, tl * 0.3)
 	var ts := minf(tan(_armor_angle("turret_side")) * th, tw * 0.2)
-	var tr := tan(_armor_angle("turret_rear")) * th
-	var tfront := -tl * 0.5
-	var trear := tl * 0.5
-	_plate(turret, "turret_front", Vector3(0, 0, tfront), Vector3(0, th, tfront + tf), tw, X, -Z, turret_mat)
+	var tr := minf(tan(_armor_angle("turret_rear")) * th, tl * 0.3)
+	var shift: float = model.get("turret_shift", 0.0)  # turrets with a bustle reach further back
+	var tfront := -tl * 0.5 + shift
+	var trear := tl * 0.5 + shift
+	_plate(turret, "turret_front", Vector3(0, 0, tfront), Vector3(0, th, tfront + tf), float(model.get("turret_front_width", tw)), X, -Z, turret_mat)
 	_plate(turret, "turret_rear", Vector3(0, 0, trear), Vector3(0, th, trear - tr), tw, X, Z, turret_mat)
 	for s in [-1.0, 1.0]:
-		_plate(turret, "turret_side", Vector3(s * tw * 0.5, 0, 0), Vector3(s * (tw * 0.5 - ts), th, 0),
+		_plate(turret, "turret_side", Vector3(s * tw * 0.5, 0, shift), Vector3(s * (tw * 0.5 - ts), th, shift),
 			tl - (tf + tr) * 0.15, Z, Vector3(s, 0, 0), turret_mat)
 	_plate(turret, "turret_roof", Vector3(0, th, tfront + tf), Vector3(0, th, trear - tr), tw - ts * 2.0, X, Vector3.UP, turret_mat)
 
@@ -271,7 +289,7 @@ func _physics_process(delta: float) -> void:
 		want_fire = false
 	var top_speed := float(data["top_speed_kmh"]) / 3.6
 	var accel := 0.07 * float(data["engine_hp"]) / float(data["mass_t"])
-	var target := throttle * (top_speed if throttle >= 0.0 else top_speed * 0.3)
+	var target := throttle * (top_speed if throttle >= 0.0 else top_speed * float(data.get("reverse", 0.3)))
 	if immobilized or not has_driver():
 		target = 0.0
 		steer = 0.0
@@ -383,6 +401,10 @@ func crew_head_local(role: String, open := hatch_open) -> Array:
 			var x := -float(e[0]) if role == "radio" else float(e[0])
 			# Keep his face behind the inside of the glacis (the vision port is in the plate).
 			var hz := maxf(float(e[2]) + 0.2, TankInterior.glacis_inner_z(self, hy + 0.1) + 0.22)
+			if data.has("design"):
+				# Any hull can be under him: slide the seat back until his boots clear the nose.
+				var ankle: Vector3 = CrewModels.legs(true, hy - TankInterior.floor_y(self))["ankle"][0]
+				hz = maxf(hz, float(TankInterior.cfg(tank_id)["floor_front"]) - ankle.z + 0.12)
 			return [self, Vector3(x, hy, hz)]
 
 ## Where the eyes are when this crewman looks round inside the tank (world space). The
@@ -397,7 +419,7 @@ func inside_eye(role: String) -> Vector3:
 
 ## Interior for the player's tank (and the viewer). Lit by its own dome lights.
 func build_interior() -> void:
-	if not interior.is_empty() or not TankModels.has_model(tank_id):
+	if not interior.is_empty() or not TankModels.has_model(self):
 		return
 	interior = TankInterior.build(self)
 
@@ -545,9 +567,18 @@ func _fire() -> void:
 	reload_left = reload_time()
 	var shell := ShellScript.new()
 	get_tree().current_scene.add_child(shell)
-	shell.launch(self, current_ammo(), muzzle.global_position, barrel_dir())
+	shell.launch(self, current_ammo(), muzzle.global_position, _shaken(barrel_dir()))
 	fired.emit(self)
 	_muzzle_flash()
+
+## Firing on the move throws the shot off: more with speed, less with a stabilizer and a soft
+## suspension. Standing still it is dead true.
+func _shaken(dir: Vector3) -> Vector3:
+	var spread := float(data.get("move_spread_mrad", 10.0)) / 1000.0 * clampf(absf(speed) / 5.5, 0.0, 1.0)
+	if spread < 0.0001:
+		return dir
+	var side := dir.cross(Vector3.UP).normalized()
+	return dir.rotated(Vector3.UP, randfn(0.0, spread)).rotated(side, randfn(0.0, spread * 0.6))
 
 func _muzzle_flash() -> void:
 	var flash := OmniLight3D.new()
@@ -640,7 +671,7 @@ func _burn(delta: float) -> void:
 	for role in ROLES:
 		if crew_ok(role):
 			fighters += 1
-	if fighters >= 2 and randf() < 0.08 * delta * fighters:
+	if fighters >= 2 and randf() < 0.08 * delta * fighters * float(data.get("fire_fighting", 1.0)):
 		on_fire = false
 		burning.emit(self, false)
 		return

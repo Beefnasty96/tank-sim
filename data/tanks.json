@@ -5,6 +5,7 @@
       "name": "M4A3 (75)W Sherman",
       "nation": "USA",
       "year": 1944,
+      "move_spread_mrad": 6,
       "mass_t": 30.6,
       "engine_hp": 450,
       "top_speed_kmh": 42,

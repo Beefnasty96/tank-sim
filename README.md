@@ -10,7 +10,7 @@ Every push to `main` builds the APK in GitHub Actions. Bumping `version/name` in
 
 ## Playing
 
-Pick your tank, your crew role and the enemy on the menu (D-pad, A to confirm), then fight one AI tank about 1.2 km away. Each tank has a crew of five (commander, gunner, loader, driver, radio operator). You crew one station and the AI crews the rest. If you are wounded, a crewmate takes your seat and you carry on as them.
+Pick your tank (historical or your own from the garage), your crew role and the enemy on the menu (D-pad, A to confirm), then fight one AI tank about 1.2 km away. By default the enemy designs a new tank for every battle; "Enemy strength" sets how many points it may spend compared with yours. Each tank has a crew of five (commander, gunner, loader, driver, radio operator). You crew one station and the AI crews the rest. If you are wounded, a crewmate takes your seat and you carry on as them.
 
 The battle is first person only: you see what your crewman would see from his real seat, and nothing else. The enemy crew is limited the same way. Each of its crewmen can only spot you from his own station (commander head out, gunner through his narrow sight, driver and radio operator through their ports, loader through his periscope). Moving, firing and closing the range make you easier to spot. Once they lose sight of you they work from where they last saw you.
 
@@ -35,6 +35,29 @@ After every hit, yours or the enemy's, an x-ray hit camera plays in the top righ
 | Loader | Press the buttons shown (A, X, B) to load each round. D-pad left/right picks the next round. You look out through your periscope; the right stick turns it. |
 | Commander | You start buttoned up, looking through the cupola vision blocks (spotting is harder). X opens the hatch so you can put your head out at its real spot on the turret; X again closes it. Right stick looks around, L2 binoculars (hatch open), R2 points out the target to the gunner. D-pad up/down/left/right orders advance, reverse, turn 45°. A halts, B angles the hull. |
 
+### Garage: build your own tank
+
+Choose GARAGE on the menu. Start from one of 48 known tanks, or let the engineers draw one for you, then change anything: 379 parts in 24 slots, plus the thickness of five armor plates. The panel on the right shows what each change does to weight, speed, gun and armor before you pick it.
+
+![Garage](docs/renders/garage_v0.20.jpg)
+
+| Button | What it does |
+|---|---|
+| D-pad up/down, left/right | Choose a row, change it (armor goes in steps of 5 mm) |
+| A | Open the list of all parts for that row, with the reason why a part doesn't fit |
+| L1 / R1 | Next tab (Hull, Turret, Gun, Drive, Crew, Looks) |
+| X | New tank: a known one or an engineers' design |
+| Y | View: outside, armor colours, inside |
+| Right stick, L2 / R2 | Turn the tank, zoom |
+| Start | Rename, copy, undo, delete, open another |
+| B | Save and leave |
+
+Up to 24 tanks are saved on the device. A tank more than 20% over what its suspension can carry can be saved but not taken into battle.
+
+### Enemy designs
+
+The enemy builds its tank from the same parts, for a purpose: breakthrough, long-range hunting, flanking, brawling and so on, and fights accordingly. Before the battle you get a scouts' report. Afterwards you see what it really was, and Y copies it to your garage. The enemy remembers the last tank you used and may build something to beat it, more often the longer you keep winning. The rules are in [docs/PARTS_AND_DESIGNS.md](docs/PARTS_AND_DESIGNS.md).
+
 ### Tank viewer
 
 Choose TANK VIEWER on the menu to look over each tank in 3D and read about it: overview, history and production, crew positions, armor plate by plate, gun and ammunition, mobility, combat record and matchups against the other tanks. Right stick rotates, left stick or L2/R2 zooms, D-pad left/right changes tank, up/down changes page, A colours the model by armor thickness, Y shows the inside view, X turns the turret, L1/R1 scroll, B goes back. Tank history lives in `data/tank_info.json`.
@@ -57,6 +80,11 @@ The yellow ◎ marker shows where your shell will land at the current gun angle,
 ## Code
 
 - `data/tanks.json`: tank, gun, ammo and model data
+- `data/parts.json`: parts and shells for custom tanks, and known tanks as starting points
+- `scripts/tank_builder.gd`: turns a list of parts into a tank (fit, weight, speed, points)
+- `scripts/custom_models.gd`: outside models for custom tanks
+- `scripts/enemy_designer.gd`: the enemy's design bureau
+- `scripts/garage.gd`, `scripts/design_store.gd`: garage screen and saved tanks
 - `scripts/ballistics.gd`: penetration and ricochet rules
 - `scripts/tank.gd`: tank built from armor plates, each a hit zone
 - `scripts/shell.gd`: shell flight with gravity and drag, hit resolution
@@ -65,8 +93,12 @@ The yellow ◎ marker shows where your shell will land at the current gun angle,
 - `scripts/viewer.gd`: tank viewer
 - `scripts/tank_interior.gd`: tank interiors (walls, gun, ammunition, stations, dome lights)
 - `scripts/crew_models.gd`: crew figures, uniforms and poses
+- `docs/PARTS_AND_DESIGNS.md`: custom tank rules, enemy designs and sources
 - `docs/STEP1_DATA_AND_BALLISTICS.md`: how hits are decided, plus sources
 
 Tests: `godot --headless --path . -s tests/test_ballistics.gd`
-AI vs AI smoke test: `godot --headless --path . --fixed-fps 60 -- --autoplay`
+Parts and build rules: `godot --headless --path . -s tests/test_builder.gd`
+Garage and battle flow: `godot --headless --path . -s tests/garage_smoke.gd`
+AI vs AI smoke test: `godot --headless --path . --fixed-fps 60 -- --autoplay` (add `--custom` for two custom designs)
+Balance of enemy designs: `godot --headless --path . --fixed-fps 30 -s tests/design_duels.gd`
 Android build: `godot --headless --path . --export-debug Android build/tank-sim.apk` (needs Godot 4.3 Android templates and an Android SDK with apksigner).
