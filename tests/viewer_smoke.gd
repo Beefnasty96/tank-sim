@@ -18,7 +18,7 @@ func _ev(action: String) -> InputEventAction:
 func _process(_d: float) -> bool:
 	frames += 1
 	if frames == 3:
-		main.menu_row = 4
+		main.menu_row = main.MENU_ROWS.find("viewer")
 		main._menu_input(_ev("pick_ok"))
 		assert(main.state == main.State.VIEWER)
 		var v = main.viewer

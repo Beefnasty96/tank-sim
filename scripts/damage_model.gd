@@ -27,7 +27,7 @@ func _build() -> void:
 	var floor_y := float(md["clearance"]) + 0.12
 	var roof := float(md["clearance"]) + float(md["hull_height"])
 	var tz := float(md.get("turret_z", 0.0))
-	var inner := hw * 0.5 - 0.5  # inside face of the hull side, over the tracks
+	var inner := float(md.get("upper_width", hw)) * 0.5 - 0.5  # inside face of the hull side, over the tracks
 	# Crew: a seated man is about 0.4 x 0.85 x 0.45 m; head at his station's eye point.
 	for r in ["driver", "radio"]:
 		var e: Array = md.get("driver_eye", [-0.5, 1.8, -1.8])
@@ -49,7 +49,11 @@ func _build() -> void:
 	# Engine and transmission.
 	var front_trans: bool = lay.get("transmission", "rear") == "front"
 	var eng_z := hl * 0.5 - (1.0 if front_trans else 1.45)
-	_add("engine", "engine", tank, Vector3(0, floor_y + 0.45, eng_z), Vector3(1.1, 0.85, 1.3))
+	var eng_len := 1.3
+	if md.has("engine_box"):  # custom hulls: the engine fills the bay behind the firewall
+		eng_z = float(md["engine_box"][0])
+		eng_len = float(md["engine_box"][1])
+	_add("engine", "engine", tank, Vector3(0, floor_y + 0.45, eng_z), Vector3(1.1, 0.85, eng_len))
 	if front_trans:
 		_add("transmission", "transmission", tank, Vector3(0, floor_y + 0.3, -hl * 0.5 + 0.85), Vector3(1.0, 0.55, 0.65))
 	else:
@@ -60,7 +64,7 @@ func _build() -> void:
 			_add("fuel_side_%s" % ("r" if s > 0 else "l"), "fuel", tank, Vector3(s * inner, roof - 0.4, tz + 0.5), Vector3(0.32, 0.5, 1.3))
 	else:
 		for s in [-1.0, 1.0]:
-			_add("fuel_rear_%s" % ("r" if s > 0 else "l"), "fuel", tank, Vector3(s * 0.8, floor_y + 0.4, eng_z), Vector3(0.35, 0.7, 1.2))
+			_add("fuel_rear_%s" % ("r" if s > 0 else "l"), "fuel", tank, Vector3(s * 0.8, floor_y + 0.4, eng_z), Vector3(0.35, 0.7, eng_len - 0.1))
 	# Ammunition.
 	var racks: Array = lay.get("ammo", ["floor"])
 	if "floor" in racks:
@@ -70,7 +74,7 @@ func _build() -> void:
 		for s in [-1.0, 1.0]:
 			_add("ammo_sponson_%s" % ("r" if s > 0 else "l"), "ammo", tank, Vector3(s * inner, roof - 0.35, tz + 0.1), Vector3(0.34, 0.42, 1.5))
 	if "turret_rear" in racks:
-		_add("ammo_turret", "ammo", tank.turret, Vector3(0, 0.45, float(md["turret_length"]) * 0.5 - 0.35), Vector3(1.1, 0.3, 0.3))
+		_add("ammo_turret", "ammo", tank.turret, Vector3(0, minf(0.45, float(md["turret_height"]) * 0.5), float(md["turret_length"]) * 0.5 + float(md.get("turret_shift", 0.0)) - 0.35), Vector3(1.1, 0.3, 0.3))
 
 ## World-space centre of a module right now (turret parts follow the turret).
 func module_world_xf(m: Dictionary) -> Transform3D:
@@ -120,10 +124,12 @@ func _first_hit(a: Vector3, dir: Vector3, max_len: float, skip: Array) -> Array:
 ## Everything that happens after the shell gets through. Returns what happened, plus the
 ## rays (in world space) for the x-ray camera.
 func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary, excess_mm: float,
-		thickness_mm: float, obliquity_deg: float, rng: RandomNumberGenerator) -> Dictionary:
+		thickness_mm: float, obliquity_deg: float, rng: RandomNumberGenerator, spall := 1.0) -> Dictionary:
 	var out := {"rays": [], "hits": [], "burst": null, "events": []}
 	# The shell turns toward the plate normal as it bites (normalization), so its path
 	# inside is a little steeper into the tank than its flight path.
+	if String(ammo.get("type", "AP")) == "HESH":
+		dir = -normal  # the scab flies straight off the inside of the plate
 	var norm_deg := minf(float(ammo.get("normalization", 4.0)), obliquity_deg)
 	var axis := dir.cross(-normal)
 	var d := dir
@@ -132,12 +138,19 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 	var start := hit_pos + d * 0.05
 	var cal := float(ammo["caliber_mm"])
 	var kind := String(ammo.get("type", "AP"))
-	var explosive := bool(ammo.get("has_explosive", false))
+	# A HEAT or squash-head round spends its explosive outside; a high-explosive shell that
+	# breaks through thin plate goes off just inside it.
+	var explosive := bool(ammo.get("has_explosive", false)) and not kind in ["HEAT", "HESH"]
 	# How far the shell itself carries inside: a barely-through shell stops quickly.
 	var carry := clampf(0.6 + excess_mm * 0.05, 0.6, 4.5)
 	var fuse_ok := explosive and thickness_mm >= 15.0 and excess_mm > 4.0
 	var burst_at := carry
-	if fuse_ok:
+	if kind == "HE":
+		fuse_ok = true
+		burst_at = 0.35
+	elif kind == "HESH":
+		carry = 0.0  # nothing comes through but the scab off the back of the plate
+	elif fuse_ok:
 		burst_at = minf(carry, float(ammo.get("fuse_delay_m", 1.2)) * rng.randf_range(0.8, 1.2))
 	# 1. The shell body: hits whatever is in its path, hard.
 	var skip := []
@@ -149,7 +162,7 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 			break
 		var m: Dictionary = h[0]
 		travelled += float(h[1])
-		_damage(m, 3 if kind != "APCR" else 2, "shell", rng, out)
+		_damage(m, 2 if kind in ["APCR", "APDS"] else 3, "shell", rng, out)
 		skip.append(m)
 		if m["kind"] in ["engine", "transmission", "breech"]:
 			shell_len = travelled  # stopped by heavy machinery
@@ -159,9 +172,14 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 	burst_at = minf(burst_at, shell_len)  # a shell stopped by the engine bursts where it stopped
 	# 2. Spall: a cone of armour fragments driven off the back of the plate.
 	var n_spall := int(clampf(3.0 + thickness_mm * 0.08 + excess_mm * 0.04 + cal * 0.03, 4.0, 22.0))
-	if kind == "APCR":
-		n_spall = int(n_spall * 0.6)  # small core, narrow cone
+	if kind in ["APCR", "APDS", "HEAT"]:
+		n_spall = int(n_spall * 0.6)  # small core or thin jet, narrow cone
+	if kind == "HESH":
+		n_spall = int(clampf(16.0 + cal * 0.12, 20.0, 34.0))
+	n_spall = int(n_spall * float(tank.data.get("spall_factor", 1.0)) * spall)  # brittle steel throws more splinters, a liner catches them
 	var cone := deg_to_rad(18.0 + minf(obliquity_deg, 50.0) * 0.25)
+	if kind == "HESH":
+		cone = deg_to_rad(42.0)
 	var side := d.cross(Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT).normalized()
 	for i in n_spall:
 		var v := d.rotated(side, cone * sqrt(rng.randf())).rotated(d, rng.randf() * TAU)
@@ -170,7 +188,7 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 		var end := start + v * length
 		if not h2.is_empty():
 			end = start + v * float(h2[1])
-			_damage(h2[0], 1, "spall", rng, out)
+			_damage(h2[0], 2 if kind == "HESH" and rng.randf() < 0.35 else 1, "spall", rng, out)
 		out["rays"].append([start, end, "spall"])
 	# 3. Fused burst: explosive filler goes off after the delay, fragments everywhere.
 	if fuse_ok:
@@ -198,6 +216,8 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 func _damage(m: Dictionary, dmg: int, source: String, rng: RandomNumberGenerator, out: Dictionary) -> void:
 	if m["state"] == "destroyed":
 		return
+	if m["kind"] == "crew" and dmg == 1 and rng.randf() < float(tank.data.get("crew_protection", 0.0)):
+		return  # the vest, the seat back or a quick exit saved him
 	out["hits"].append(m["id"])
 	match m["kind"]:
 		"ammo":
@@ -205,6 +225,7 @@ func _damage(m: Dictionary, dmg: int, source: String, rng: RandomNumberGenerator
 			var p: float = {"shell": 0.55, "blast": 0.5, "fragment": 0.22}.get(source, 0.1)
 			if tank.model.get("wet_stowage", false):
 				p *= 0.6
+			p *= float(tank.data.get("detonation_factor", 1.0))
 			m["state"] = "damaged"
 			if rng.randf() < p:
 				m["state"] = "destroyed"
@@ -213,7 +234,7 @@ func _damage(m: Dictionary, dmg: int, source: String, rng: RandomNumberGenerator
 		"fuel":
 			m["hp"] -= dmg
 			m["state"] = "destroyed" if m["hp"] <= 0 else "damaged"
-			if rng.randf() < ({"shell": 0.35, "fragment": 0.18}.get(source, 0.08) as float):
+			if rng.randf() < ({"shell": 0.35, "fragment": 0.18}.get(source, 0.08) as float) * float(tank.data.get("fire_factor", 1.0)):
 				out["events"].append("fire")
 			return
 	m["hp"] -= dmg

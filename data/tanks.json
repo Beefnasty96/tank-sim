@@ -5,6 +5,7 @@
       "name": "M4A3 (75)W Sherman",
       "nation": "USA",
       "year": 1944,
+      "move_spread_mrad": 6,
       "mass_t": 30.6,
       "engine_hp": 450,
       "top_speed_kmh": 42,
@@ -67,7 +68,9 @@
         ],
         "ammo": [
           "m61_apcbc",
-          "m72_ap"
+          "m72_ap",
+          "m48_75",
+          "m89_75"
         ]
       },
       "model": {
@@ -168,7 +171,8 @@
         ],
         "ammo": [
           "br365k_aphe",
-          "br365p_apcr"
+          "br365p_apcr",
+          "o365_85"
         ]
       },
       "model": {
@@ -264,7 +268,8 @@
         ],
         "ammo": [
           "pzgr39_42_apcbc",
-          "pzgr40_42_apcr"
+          "pzgr40_42_apcr",
+          "sprgr42_75"
         ]
       },
       "model": {

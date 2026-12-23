@@ -8,6 +8,7 @@ const WORLD_LAYER := 1
 const ARMOR_LAYER := 2
 
 var shooter: Node
+var world: Node  # the battlefield it was fired on
 var ammo: Dictionary
 var velocity := Vector3.ZERO
 var travelled := 0.0
@@ -19,6 +20,7 @@ var _tracer: MeshInstance3D
 
 func launch(from: Node, ammo_: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	shooter = from
+	world = from.get_parent()
 	ammo = ammo_
 	global_position = pos
 	velocity = dir.normalized() * float(ammo["muzzle_velocity_ms"])
@@ -67,6 +69,7 @@ func _physics_process(delta: float) -> void:
 		_hit_armor(col, hit)
 	else:
 		_impact_fx(hit.position, Color(0.6, 0.5, 0.35))
+		_go_off(hit.position, null, "")
 		if "--autoplay" in OS.get_cmdline_user_args():
 			print("  miss: shell stopped by ", col.name, " at ", hit.position.round(), " after ", int(travelled), " m")
 		queue_free()
@@ -75,8 +78,17 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 	var tank: Node = plate.get_meta("tank")
 	var zone: String = plate.get_meta("zone")
 	var armor: Dictionary = tank.data["armor"][zone]
-	var thick := float(armor["thickness_mm"])
-	var obl := Ballistics.obliquity(velocity, hit.normal)
+	var thick := Ballistics.plate_mm(ammo, armor)
+	if ammo["type"] == "SMOKE":
+		_go_off(hit.position, tank, zone)
+		queue_free()
+		return
+	# Plates are thin boxes: always judge the angle against the plate's face, or a shell that
+	# catches the front edge of a roof plate would count as a square hit on 20 mm.
+	var face: Vector3 = plate.global_transform.basis.z.normalized()
+	if face.dot(velocity) > 0.0:
+		face = -face
+	var obl := Ballistics.obliquity(velocity, face)
 	var res := Ballistics.resolve_hit(ammo, travelled, thick, obl, rng.randf(), rng.randf())
 	var info := {
 		"shooter": shooter, "target": tank, "zone": zone, "range_m": travelled,
@@ -87,7 +99,7 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 	var inv: Basis = tank.global_transform.basis.inverse()
 	info["hit_local"] = tank.to_local(hit.position)
 	info["dir_local"] = (inv * velocity).normalized()
-	info["normal_local"] = (inv * hit.normal).normalized()
+	info["normal_local"] = (inv * face).normalized()
 	info["turret_yaw"] = tank.turret.rotation.y
 	info["gun_pitch"] = tank.gun_pivot.rotation.x
 	var crew_before := {}
@@ -98,8 +110,8 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 		info["result"] = Ballistics.Result.NO_PENETRATION  # a deflected shell has lost its punch
 	match info["result"]:
 		Ballistics.Result.PENETRATION:
-			var pr: Dictionary = tank.penetrate(hit.position, velocity.normalized(), hit.normal, ammo,
-				float(res["excess_mm"]), thick, float(res["obliquity_deg"]), rng)
+			var pr: Dictionary = tank.penetrate(hit.position, velocity.normalized(), face, ammo,
+				float(res["excess_mm"]), thick, float(res["obliquity_deg"]), rng, float(armor.get("spall", 1.0)))
 			info["damage"] = pr["note"]
 			info["hurt_roles"] = pr.get("killed", []) + pr.get("wounded", [])
 			var rays := []
@@ -113,16 +125,40 @@ func _hit_armor(plate: Object, hit: Dictionary) -> void:
 			queue_free()
 		Ballistics.Result.RICOCHET:
 			_impact_fx(hit.position, Color(1.0, 1.0, 0.8))
-			info["bounce_local"] = (inv * velocity.bounce(hit.normal)).normalized()
+			info["bounce_local"] = (inv * velocity.bounce(face)).normalized()
 			_report(info)
-			velocity = velocity.bounce(hit.normal) * 0.5
-			global_position = hit.position + hit.normal * 0.05
+			velocity = velocity.bounce(face) * 0.5
+			global_position = hit.position + face * 0.05
 			ricocheted = true
 			exclude.append(plate.get_rid())
 		_:
 			_impact_fx(hit.position, Color(0.9, 0.9, 0.9))
+			info["damage"] = _go_off(hit.position, tank, zone)
 			_report(info)
 			queue_free()
+
+## High explosive, squash head and smoke do something wherever they land. Returns what an
+## explosion outside the armor did to the tank it struck.
+func _go_off(pos: Vector3, struck: Node, zone: String) -> String:
+	if ricocheted and ammo["type"] == "HESH":
+		return ""
+	if not is_instance_valid(world):
+		return ""  # the battle was left while this shell was still flying
+	match ammo["type"]:
+		"SMOKE":
+			var cloud := SmokeCloud.new()
+			world.add_child(cloud)  # goes when the battlefield does
+			cloud.start(pos, float(ammo["smoke_radius_m"]))
+		"HE", "HESH":
+			var kg := float(ammo.get("filler_tnt_g", 0.0)) / 1000.0
+			var note := ""
+			for t in get_tree().get_nodes_in_group("tanks"):
+				if t != shooter:
+					var n: String = t.blast(pos, kg, zone if t == struck else "", rng)
+					if t == struck:
+						note = n
+			return note
+	return ""
 
 func _report(info: Dictionary) -> void:
 	var scene := get_tree().current_scene

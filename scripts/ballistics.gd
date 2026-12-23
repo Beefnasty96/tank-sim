@@ -71,6 +71,23 @@ static func normalized_obliquity(ammo: Dictionary, obliquity_deg: float, thickne
 		norm *= 2.0
 	return clampf(obliquity_deg - norm, 0.0, MAX_OBLIQUITY)
 
+## What a plate is worth against this shell before its angle counts, in mm. Steels differ:
+## face-hardened plate breaks up plain shot but not capped shells, very hard plate stops
+## shells smaller than its own thickness and cracks under bigger ones. Skirts, mesh and
+## sandbags only set HEAT off early.
+static func plate_mm(ammo: Dictionary, armor: Dictionary) -> float:
+	var mm := float(armor["thickness_mm"])
+	if armor.has("vs"):
+		mm *= float(armor["vs"].get(ammo["type"], 1.0))
+	if armor.has("under") or armor.has("over"):
+		var ratio := float(ammo["caliber_mm"]) / maxf(float(armor.get("plate_mm", mm)), 1.0)
+		if not ammo["type"] in ["HEAT", "HE", "HESH", "SMOKE"]:
+			mm *= lerpf(float(armor.get("under", 1.0)), 1.0, clampf((ratio - 0.6) / 0.35, 0.0, 1.0))
+			mm *= lerpf(1.0, float(armor.get("over", 1.0)), clampf((ratio - 1.05) / 0.6, 0.0, 1.0))
+	if ammo["type"] in ["HEAT", "HESH"]:  # both need to go off against the plate itself
+		mm += float(armor.get("heat_mm", 0.0))
+	return mm
+
 ## Line-of-sight thickness the shell has to get through, in mm.
 static func effective_thickness(ammo: Dictionary, thickness_mm: float, obliquity_deg: float) -> float:
 	var a := deg_to_rad(normalized_obliquity(ammo, obliquity_deg, thickness_mm))

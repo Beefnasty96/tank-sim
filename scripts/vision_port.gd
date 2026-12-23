@@ -1,7 +1,7 @@
 ## First-person crew view overlays. Each crew station sees the world through its own
 ## optic: the driver's armoured-glass slit (with gauges), the gunner's sight with its range
 ## scale, the loader's periscope, the commander's binoculars. Head out, the commander sees
-## everything with no overlay.
+## everything with no overlay. Looking round inside the tank there is no overlay either.
 extends Control
 
 var mode := "driver"  # driver, gunner, loader, commander, binoculars
@@ -44,6 +44,9 @@ func _draw() -> void:
 			_draw_binoculars()
 		"cupola":
 			_draw_cupola()
+		"inside":
+			var f := get_theme_default_font()
+			draw_string(f, Vector2(size.x * 0.5 - 190, size.y - 24), "INSIDE THE TANK   right stick: look round   Select: back to your post", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 0.85))
 		"commander":
 			var font := get_theme_default_font()
 			draw_string(font, Vector2(size.x * 0.5 - 150, size.y - 24), "HEAD OUT   X: close hatch   L2: binoculars", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 0.85))
