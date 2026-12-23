@@ -43,7 +43,18 @@ static func tuned(id: String, speed: float, pen: float) -> String:
 		return id
 	return "%s@%.3f@%.3f" % [id, speed, pen]
 
-## The ammo entry merged with the behaviour of its type (AP, APHE, APCBC, APCR, APDS, HEAT).
+## Rounds that work by explosive or smoke instead of speed.
+const CHEMICAL := ["HEAT", "HE", "HESH", "SMOKE"]
+## What each kind of round is for, in a few words.
+const AMMO_USE := {
+	"AP": "solid shot", "APHE": "goes through, then bursts inside", "APCBC": "capped, good against slopes",
+	"APCR": "tungsten, best up close, hurts less", "APDS": "tungsten dart, goes through the most",
+	"HEAT": "same at any range, skirts weaken it", "HE": "wrecks thin tanks, breaks tracks and sights",
+	"HESH": "slope doesn't help, showers the crew", "SMOKE": "blinds the enemy for half a minute",
+}
+
+## The ammo entry merged with the behaviour of its type (AP, APHE, APCBC, APCR, APDS, HEAT,
+## HE, HESH, SMOKE).
 ## Shared between callers: read it, don't change it.
 static func ammo(id: String) -> Dictionary:
 	if _shells.has(id):
@@ -56,8 +67,8 @@ static func ammo(id: String) -> Dictionary:
 		var speed := float(bits[1])
 		var pen := float(bits[2])
 		a["muzzle_velocity_ms"] = float(a["muzzle_velocity_ms"]) * speed
-		if a["type"] != "HEAT":
-			pen *= pow(speed, 1.43)  # solid shot lives off its speed; a HEAT jet does not care
+		if not a["type"] in CHEMICAL:
+			pen *= pow(speed, 1.43)  # solid shot lives off its speed; explosive does not care
 		for r in a["penetration_0deg"]:
 			a["penetration_0deg"][r] = float(a["penetration_0deg"][r]) * pen
 	_shells[id] = a

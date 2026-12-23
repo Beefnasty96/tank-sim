@@ -287,10 +287,38 @@ func _gunner(delta: float, flat: Vector3) -> void:
 	var err: float = tank.aim_toward(dir, delta)
 	gun_on_target = err < 0.15 and has_los
 	tank.want_fire = gun_on_target and tank.reload_left <= 0.0 and absf(tank.speed) < fire_speed
+	_smoke_wait -= delta
 	if tank.want_fire:
 		_reroll()
-	if pick_ammo and tank.reload_left > tank.reload_time() - 0.5:
-		tank.ammo_index = _best_ammo()  # the next round is only just being picked up
+		_next_round = _choose_round() if pick_ammo else -1
+	if pick_ammo and _next_round >= 0 and tank.reload_left > tank.reload_time() - 0.5:
+		tank.ammo_index = _next_round  # the next round is only just being picked up
+		_next_round = -1
+
+var _next_round := -1
+var _smoke_wait := 15.0
+
+## What the loader should pick up after this shot. A crew in trouble, or one whose shells
+## bounce off, blinds the enemy with smoke (if it has any) and moves to a better place.
+func _choose_round() -> int:
+	var smoke: int = -1
+	for i in tank.ammo_ids.size():
+		if TankDB.ammo(tank.ammo_ids[i])["type"] == "SMOKE":
+			smoke = i
+	var best := _best_ammo()
+	if TankDB.ammo(tank.ammo_ids[tank.ammo_index])["type"] == "SMOKE" and do_drive and not tank.immobilized:
+		var to_e: Vector3 = known_pos - tank.global_position
+		to_e.y = 0
+		flank_point = tank.global_position + to_e.normalized().cross(Vector3.UP) * angle_side * 90.0 + to_e.normalized() * 40.0
+		return best
+	if smoke >= 0 and do_drive and _smoke_wait <= 0.0 and dist > 300.0:
+		var in_trouble: bool = tank.casualties > 0 or tank.immobilized or tank.gun_broken or tank.health < 70.0
+		if (in_trouble or best_value < 0.05) and rng.randf() < 0.5:
+			_smoke_wait = 60.0
+			return smoke
+	return best
+
+var best_value := 0.0  # how promising the best round looked last time
 
 ## The round with the best odds against the side of the enemy that is facing us.
 func _best_ammo() -> int:
@@ -299,7 +327,7 @@ func _best_ammo() -> int:
 	var fwd: Vector3 = -enemy.global_transform.basis.z
 	fwd.y = 0
 	var yaw := rad_to_deg(fwd.angle_to(to_us))
-	var zones := ["hull_front_upper", "turret_front"]
+	var zones := ["hull_front_upper", "hull_front_lower", "turret_front"]
 	if yaw > 130.0:
 		zones = ["hull_rear", "turret_rear"]
 		yaw = 180.0 - yaw
@@ -310,6 +338,8 @@ func _best_ammo() -> int:
 	var best_v := -1.0
 	for i in tank.ammo_ids.size():
 		var a := TankDB.ammo(tank.ammo_ids[i])
+		if a["type"] == "SMOKE":
+			continue
 		var v := 0.0
 		for z in zones:
 			v += EnemyDesigner.shell_chance(a, enemy.data["armor"][z], dist, yaw)
@@ -319,10 +349,17 @@ func _best_ammo() -> int:
 		if v > best_v:
 			best = i
 			best_v = v
+	best_value = best_v
+	if best_v < 0.05 and not enemy.immobilized and rng.randf() < 0.35:
+		# Nothing gets through from here: stop it with a broken track instead.
+		for i in tank.ammo_ids.size():
+			if TankDB.ammo(tank.ammo_ids[i])["type"] in ["HE", "HESH"]:
+				return i
 	return best
 
 func _line_of_sight(a: Vector3, b: Vector3) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(a, b, 1)
+	var q := PhysicsRayQueryParameters3D.create(a, b, 1 | SmokeCloud.SMOKE_LAYER)
+	q.hit_from_inside = true  # standing in the smoke is no better than looking at it
 	return tank.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 # ---------------------------------------------------------------- spotting

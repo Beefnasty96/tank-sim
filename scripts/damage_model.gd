@@ -128,6 +128,8 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 	var out := {"rays": [], "hits": [], "burst": null, "events": []}
 	# The shell turns toward the plate normal as it bites (normalization), so its path
 	# inside is a little steeper into the tank than its flight path.
+	if String(ammo.get("type", "AP")) == "HESH":
+		dir = -normal  # the scab flies straight off the inside of the plate
 	var norm_deg := minf(float(ammo.get("normalization", 4.0)), obliquity_deg)
 	var axis := dir.cross(-normal)
 	var d := dir
@@ -136,12 +138,19 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 	var start := hit_pos + d * 0.05
 	var cal := float(ammo["caliber_mm"])
 	var kind := String(ammo.get("type", "AP"))
-	var explosive := bool(ammo.get("has_explosive", false))
+	# A HEAT or squash-head round spends its explosive outside; a high-explosive shell that
+	# breaks through thin plate goes off just inside it.
+	var explosive := bool(ammo.get("has_explosive", false)) and not kind in ["HEAT", "HESH"]
 	# How far the shell itself carries inside: a barely-through shell stops quickly.
 	var carry := clampf(0.6 + excess_mm * 0.05, 0.6, 4.5)
 	var fuse_ok := explosive and thickness_mm >= 15.0 and excess_mm > 4.0
 	var burst_at := carry
-	if fuse_ok:
+	if kind == "HE":
+		fuse_ok = true
+		burst_at = 0.35
+	elif kind == "HESH":
+		carry = 0.0  # nothing comes through but the scab off the back of the plate
+	elif fuse_ok:
 		burst_at = minf(carry, float(ammo.get("fuse_delay_m", 1.2)) * rng.randf_range(0.8, 1.2))
 	# 1. The shell body: hits whatever is in its path, hard.
 	var skip := []
@@ -165,8 +174,12 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 	var n_spall := int(clampf(3.0 + thickness_mm * 0.08 + excess_mm * 0.04 + cal * 0.03, 4.0, 22.0))
 	if kind in ["APCR", "APDS", "HEAT"]:
 		n_spall = int(n_spall * 0.6)  # small core or thin jet, narrow cone
+	if kind == "HESH":
+		n_spall = int(clampf(16.0 + cal * 0.12, 20.0, 34.0))
 	n_spall = int(n_spall * float(tank.data.get("spall_factor", 1.0)) * spall)  # brittle steel throws more splinters, a liner catches them
 	var cone := deg_to_rad(18.0 + minf(obliquity_deg, 50.0) * 0.25)
+	if kind == "HESH":
+		cone = deg_to_rad(42.0)
 	var side := d.cross(Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT).normalized()
 	for i in n_spall:
 		var v := d.rotated(side, cone * sqrt(rng.randf())).rotated(d, rng.randf() * TAU)
@@ -175,7 +188,7 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 		var end := start + v * length
 		if not h2.is_empty():
 			end = start + v * float(h2[1])
-			_damage(h2[0], 1, "spall", rng, out)
+			_damage(h2[0], 2 if kind == "HESH" and rng.randf() < 0.35 else 1, "spall", rng, out)
 		out["rays"].append([start, end, "spall"])
 	# 3. Fused burst: explosive filler goes off after the delay, fragments everywhere.
 	if fuse_ok:

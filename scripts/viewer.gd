@@ -249,10 +249,10 @@ func _render_page() -> void:
 			for aid in g["ammo"]:
 				var am := TankDB.ammo(aid)
 				var pen: Dictionary = am["penetration_0deg"]
-				s += "\n[b]%s[/b] (%s)\n" % [am["name"], am["type"]]
+				s += "\n[b]%s[/b] (%s)\n" % [am["name"], TankDB.AMMO_USE[am["type"]]]
 				s += _table([["Shell mass", "%.2f kg" % am["mass_kg"]], ["Muzzle velocity", "%d m/s" % am["muzzle_velocity_ms"]],
 					["Explosive filler", "yes" if am["has_explosive"] else "no"],
-					["Penetration at 0°", "100 m: %s · 500 m: %s · 1000 m: %s · 2000 m: %s mm" % [pen["100"], pen["500"], pen["1000"], pen["2000"]]]])
+					["Smoke cloud", "%d m across" % int(2 * float(am["smoke_radius_m"]))] if am["type"] == "SMOKE" else ["Penetration at 0°", "100 m: %s · 500 m: %s · 1000 m: %s · 2000 m: %s mm" % [pen["100"], pen["500"], pen["1000"], pen["2000"]]]])
 		"Mobility":
 			s += _table([["Weight", "%.1f t" % d["mass_t"]], ["Top speed", "%d km/h" % d["top_speed_kmh"]],
 				["Hull turn rate (in game)", "%d°/s" % d["hull_traverse_deg_s"]]])

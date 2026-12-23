@@ -60,6 +60,18 @@ There are 36 steels, chosen separately for the hull front, the hull sides and re
 
 48 real tanks are included as starting points. `tests/test_builder.gd` rebuilds each one from its parts and checks that the weight lands within 15% and the top speed within 25% of the real tank.
 
+## Ammunition
+
+181 shells belong to the parts list and 6 to the three historical tanks: 50 HE, 40 APCBC, 22 APCR, 19 HEAT, 18 APHE, 18 smoke, 9 AP, 8 APDS and 3 HESH. Every gun starts a battle with its main anti-tank round loaded. `tests/test_ammo.gd -- --list` prints the rounds of every gun.
+
+- **HE** gets through 4 to 48 mm depending on its size. If it gets through, it bursts just inside. If not, its blast can still break a track (most likely when it lands low and close) or crack the gun sight (on the turret front). A cracked sight makes the gun shoot wide for the rest of the battle.
+- **HESH** ignores slope. Add-on armor and skirts keep it off the plate. It sends a wide cone of splinters off the inside and nothing else.
+- **HEAT** no longer counts its explosive as a burst inside the tank.
+- **Smoke** blocks the view of both sides for about 30 seconds. Shells fly through it.
+- **AI crews** choose the round with the best odds against the side they see. When nothing gets through, they sometimes fire HE at the tracks, and a crew in trouble uses smoke if it has any and moves off.
+
+Four guns have only two rounds, because I found no third real one: the Japanese 47 mm Type 1, the 107 mm ZiS-6, the 122 mm M-62 and the 130 mm S-70. Soviet 100 mm and 122 mm HEAT and the American 105 mm M456 were left out because I believe they came into service after 1959.
+
 ## How the enemy designs its tank
 
 `scripts/enemy_designer.gd` works like a small design bureau:
@@ -78,20 +90,21 @@ After each battle the enemy remembers the last tank you used and how many battle
 
 ### Is equal points an even fight?
 
-`tests/design_duels.gd` lets AI crews fight each other with their own designs. Results on 22 December 2026:
+`tests/design_duels.gd` lets AI crews fight each other with their own designs. Results on 23 December 2026:
 
 | Battles | Result |
 |---|---|
-| Each historical tank against designs of equal points (350) | Sherman 53 won, 42 lost. T-34-85 51 won, 66 lost. Panther 56 won, 58 lost. 24 ran out of time |
-| Two designs of equal points (222) | Side A won 93, side B won 114, 15 ran out of time |
-| Side B with 30% more points (141) | Side B won 98, lost 35, 8 ran out of time |
+| Each historical tank against designs of equal points (424) | Sherman 63 won, 54 lost. T-34-85 59 won, 65 lost. Panther 72 won, 82 lost. 29 ran out of time |
+| Two designs of equal points (266) | Side A won 121, side B won 114, 31 ran out of time |
+| Side B with 30% more points (154) | Side B won 94, lost 48, 12 ran out of time |
 
 These are AI against AI. How it feels against a person still has to be tried on the Thor.
 
 ## Sources and estimates
 
 - Shell data was checked against public sources where possible: Wikipedia articles on the guns (for example the 6-pounder, 20-pounder and 12.8 cm) and the ammunition tables of the [old War Thunder wiki](https://old-wiki.warthunder.com). German figures published for 30° plates were converted to 0° by dividing by cos 30°.
-- 43 of the 95 added shells had no published figure at hand. They are interpolated from similar guns and marked `"estimate": true` in `data/parts.json`.
+- HE, HEAT, HESH and smoke figures for the common guns come from the ammunition pages of the same wiki, such as the [75 mm M3](https://old-wiki.warthunder.com/M3_(75_mm)/Ammunition), [90 mm M3](https://old-wiki.warthunder.com/M3_(90_mm)/Ammunition), [8.8 cm KwK 36](https://old-wiki.warthunder.com/KwK36_(88_mm)), [100 mm D-10T](https://old-wiki.warthunder.com/D-50_(100_mm)/Ammunition) and [105 mm L7](https://old-wiki.warthunder.com/Royal_Ordnance_L7A1_(105_mm)/Ammunition), and the 20-pounder's from [Wikipedia](https://en.wikipedia.org/wiki/Ordnance_QF_20-pounder).
+- 114 of the 181 added shells had no published figure at hand. They are interpolated from similar guns and marked `"estimate": true` in `data/parts.json`.
 - Steel: the British I.T. 60 to 110 standards are described in Wikipedia's [British Official Armour Specification](https://en.wikipedia.org/wiki/British_Official_Armour_Specification), German hardness, alloys and late-war failures on [Tank Archives](https://www.tankarchives.com/2020/02/), and the Soviet grades 8S, 42S, 49S, 52S and 70L in an [Axis History Forum thread](https://forum.axishistory.com/viewtopic.php?p=2174196). Those sources say which steel was harder, tougher or worse. The strength numbers in the game are my own estimates based on that.
 - The size of most small effects (paint, periscopes, seats, exhausts, training and so on) is a game value, not a measurement.
 - Sizes, weights, powers and years of the other parts are the commonly published ones, rounded. They were not looked up one by one; the check against 48 real tanks is what keeps them honest.

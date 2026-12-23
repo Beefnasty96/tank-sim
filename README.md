@@ -58,6 +58,21 @@ You choose the angle of the front, nose, sides, rear and turret plates, and the 
 
 Up to 24 tanks are saved on the device. A tank more than 20% over what its suspension can carry can be saved but not taken into battle.
 
+### Ammunition
+
+There are 187 different rounds, and every gun has at least two. All 81 guns have a high-explosive or squash-head round, and 77 have three or more rounds. As gunner or commander, Y goes through them; as loader, choose with D-pad left/right. The AI crews pick their own.
+
+| Round | Good for |
+|---|---|
+| AP, APCBC, APHE | The standard rounds. Those with a filler burst inside |
+| APCR, APDS | Tungsten: goes through more, but does less damage inside |
+| HEAT | The same penetration at any range. Skirts and mesh weaken it |
+| HE | Wrecks tanks with thin armor. On thick armor it can break a track or crack the gun sight, also with a near miss |
+| HESH | Slope doesn't help against it. It doesn't come through, but knocks splinters off the inside of the plate |
+| Smoke | A cloud nobody can see through, for about half a minute |
+
+A crew can mend a broken track in a minute or two.
+
 ### Enemy designs
 
 The enemy builds its tank from the same parts, for a purpose: breakthrough, long-range hunting, flanking, brawling and so on, and fights accordingly. Before the battle you get a scouts' report. Afterwards you see what it really was, and Y copies it to your garage. The enemy remembers the last tank you used and may build something to beat it, more often the longer you keep winning. The rules are in [docs/PARTS_AND_DESIGNS.md](docs/PARTS_AND_DESIGNS.md).
@@ -92,6 +107,7 @@ The yellow ◎ marker shows where your shell will land at the current gun angle,
 - `scripts/ballistics.gd`: penetration and ricochet rules
 - `scripts/tank.gd`: tank built from armor plates, each a hit zone
 - `scripts/shell.gd`: shell flight with gravity and drag, hit resolution
+- `scripts/smoke_cloud.gd`: clouds from smoke shells
 - `scripts/ai_driver.gd`: AI that closes in, angles its hull, halts and fires
 - `scripts/main.gd`: menu, battlefield, controls, camera, HUD
 - `scripts/viewer.gd`: tank viewer
@@ -103,6 +119,7 @@ The yellow ◎ marker shows where your shell will land at the current gun angle,
 Tests: `godot --headless --path . -s tests/test_ballistics.gd`
 Parts and build rules: `godot --headless --path . -s tests/test_builder.gd`
 Every part does something: `godot --headless --path . -s tests/test_effects.gd`
+Ammunition: `godot --headless --path . -s tests/test_ammo.gd` (add `-- --list` for the rounds of every gun)
 Garage and battle flow: `godot --headless --path . -s tests/garage_smoke.gd`
 AI vs AI smoke test: `godot --headless --path . --fixed-fps 60 -- --autoplay` (add `--custom` for two custom designs)
 Balance of enemy designs: `godot --headless --path . --fixed-fps 30 -s tests/design_duels.gd`

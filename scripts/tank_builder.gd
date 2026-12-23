@@ -818,7 +818,12 @@ static func _describe_main(slot: String, p: Dictionary, design: Dictionary) -> S
 			var best := 0.0
 			for a in p["ammo"]:
 				best = maxf(best, Ballistics.penetration_at(TankDB.ammo(a), 500.0))
-			return "%d mm (best round %d mm) at 500 m, %.1f s, size %.1f" % [Ballistics.penetration_at(TankDB.ammo(p["ammo"][0]), 500.0), best, p["reload_s"], p["bulk"]]
+			var kinds: Array = []
+			for a in p["ammo"]:
+				var kind: String = SHELL_KINDS.get(TankDB.ammo(a)["type"], TankDB.ammo(a)["type"])
+				if not kind in kinds:
+					kinds.append(kind)
+			return "%d mm (best round %d mm) at 500 m, %.1f s, size %.1f. %d rounds: %s" % [Ballistics.penetration_at(TankDB.ammo(p["ammo"][0]), 500.0), best, p["reload_s"], p["bulk"], p["ammo"].size(), ", ".join(kinds)]
 		"engine":
 			return "%d hp %s, %.1f t, %.1f m³" % [p["hp"], p["fuel"], p["mass_t"], p["vol_m3"]]
 		"transmission":
@@ -893,7 +898,8 @@ static func _describe_main(slot: String, p: Dictionary, design: Dictionary) -> S
 				return "%+d%% length" % ((float(p["len"]) - 1.0) * 100.0)
 	return ""
 
-const SHELL_NAMES := {"AP": "plain shot", "APHE": "uncapped shells", "APCBC": "capped shells", "APCR": "tungsten", "APDS": "sabot", "HEAT": "HEAT"}
+const SHELL_KINDS := {"SMOKE": "smoke"}
+const SHELL_NAMES := {"HE": "high explosive", "HESH": "squash head", "AP": "plain shot", "APHE": "uncapped shells", "APCBC": "capped shells", "APCR": "tungsten", "APDS": "sabot", "HEAT": "HEAT"}
 
 static func steel_text(p: Dictionary) -> String:
 	var bits: Array = ["strength x%.2f" % p["quality"], "splinters x%.2f" % p["spall"], "price x%.2f" % p["cost"]]

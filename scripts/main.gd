@@ -293,12 +293,13 @@ func _fight() -> void:
 	enemy.knocked_out.connect(_on_knocked_out)
 	player.crew_hit.connect(_on_player_crew_hit)
 	player.repaired.connect(func(_t: Tank, what: String) -> void:
-		_radio("Crew: the gun is patched up. It fires again." if what == "gun" else "Crew: patched up. We can move again, but slowly."))
+		_radio({"gun": "Crew: the gun is patched up. It fires again.", "track": "Crew: the track is back on. We can move again."}.get(what,
+			"Crew: patched up. We can move again, but slowly.")))
 	ais.append(AIDriver.new(enemy, player))
 	player_ai = AIDriver.new(player, enemy)
 	ais.append(player_ai)
 	for ai in ais:
-		ai.pick_ammo = ai.tank.data.has("design")
+		ai.pick_ammo = true
 	role = ROLE_CHOICES[pick_role]
 	if role == "random":
 		role = ["commander", "gunner", "driver", "loader"][randi() % 4]
@@ -318,7 +319,7 @@ func _assign_role(r: String, first: bool) -> void:
 	player_ai.do_drive = r != "driver"
 	player_ai.do_gun = r != "gunner"
 	player_ai.player_commands = r == "commander"
-	player_ai.pick_ammo = player.data.has("design") and r in ["driver", "ai"]  # otherwise you call the round
+	player_ai.pick_ammo = r in ["driver", "ai"]  # otherwise you call the round
 	player.manual_loading = r == "loader"
 	player.hatch_open = r != "commander"  # you start buttoned up; X opens the hatch
 	player_ai.order = AIDriver.Order.NONE
@@ -496,8 +497,8 @@ func _loader_game(delta: float) -> void:
 	var ammo_ids: Array = player.ammo_ids
 	if player.reload_left <= 0.0:
 		loading = false
-		loader_label.text = "Loaded: %s\n(D-pad left/right to choose the next round: %s)" % [
-			player.current_ammo()["name"], TankDB.ammo(ammo_ids[load_choice])["name"]]
+		loader_label.text = "Loaded: %s\nD-pad left/right, next round: %s\n(%s)" % [
+			player.current_ammo()["name"], TankDB.ammo(ammo_ids[load_choice])["name"], TankDB.AMMO_USE[TankDB.ammo(ammo_ids[load_choice])["type"]]]
 		return
 	if not loading:
 		loading = true
@@ -579,7 +580,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("switch_ammo") and role in ["gunner", "commander"]:
 		player.cycle_ammo()
 		load_choice = player.ammo_index
-		_log("Loader, load %s!" % player.current_ammo()["name"])
+		_log("Loader, load %s! (%s)" % [player.current_ammo()["name"], TankDB.AMMO_USE[player.current_ammo()["type"]]])
 	if event.is_action_pressed("look_inside") and role != "ai":
 		inside_look = not inside_look
 		# Start facing the way the crewman sits: the loader faces the breech.
@@ -818,9 +819,9 @@ func _update_hud(delta: float) -> void:
 	var a: Dictionary = player.current_ammo()
 	var rl: float = player.reload_left
 	var status := "LOADED" if rl <= 0.0 else ("Loading" if player.manual_loading else "Loading %.1f s" % (rl * player.loader_factor()))
-	info_label.text = "%s   Tank: %s   You: %s\nAmmo: %s (%d mm at 500 m)   %s\nSpeed %d km/h   Gun %+.1f°" % [
-		player.display_name, player.status_text(), player.ROLE_NAMES.get(role, role), a["name"],
-		int(Ballistics.penetration_at(a, 500.0)), status, int(absf(player.speed) * 3.6), player.gun_pivot.rotation_degrees.x]
+	info_label.text = "%s   Tank: %s   You: %s\nAmmo %d/%d: %s   %s\nSpeed %d km/h   Gun %+.1f°" % [
+		player.display_name, player.status_text(), player.ROLE_NAMES.get(role, role), player.ammo_index + 1, player.ammo_ids.size(),
+		a["name"] + ("" if a["type"] == "SMOKE" else " (%d mm at 500 m)" % int(Ballistics.penetration_at(a, 500.0))), status, int(absf(player.speed) * 3.6), player.gun_pivot.rotation_degrees.x]
 	var cl := ""
 	for r in player.ROLES:
 		var c: Dictionary = player.crew[r]

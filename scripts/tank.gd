@@ -29,6 +29,8 @@ var aim_slow := false
 var health := 100.0
 var alive := true
 var immobilized := false
+var track_broken := false  # stopped by a thrown track; the crew can always mend that
+var sight_damaged := false  # cracked optics: the gun shoots wide
 const DamageModelScript := preload("res://scripts/damage_model.gd")
 var dm  # DamageModel: internal parts: crew, ammo, fuel, engine, transmission, breech
 var gun_broken := false
@@ -75,6 +77,7 @@ func setup(id: String, team_: int) -> void:
 	for i in ROLES.size():
 		crew[ROLES[i]] = {"name": names[i], "ok": true}
 	collision_layer = TANK_BODY_LAYER
+	add_to_group("tanks")
 	collision_mask = 1 | TANK_BODY_LAYER
 	floor_snap_length = 0.5
 	_build()
@@ -590,7 +593,7 @@ func _fire() -> void:
 ## suspension. Standing still only the gun's own small spread is left.
 func _shaken(dir: Vector3) -> Vector3:
 	var spread := float(data.get("move_spread_mrad", 10.0)) / 1000.0 * clampf(absf(speed) / 5.5, 0.0, 1.0)
-	spread = Vector2(spread, float(data.get("spread_mrad", 0.2)) / 1000.0).length()
+	spread = Vector2(spread, (float(data.get("spread_mrad", 0.2)) + (0.7 if sight_damaged else 0.0)) / 1000.0).length()
 	var side := dir.cross(Vector3.UP).normalized()
 	return dir.rotated(Vector3.UP, randfn(0.0, spread)).rotated(side, randfn(0.0, spread * 0.6))
 
@@ -660,6 +663,29 @@ func penetrate(hit_pos: Vector3, dir: Vector3, normal: Vector3, ammo: Dictionary
 	return {"note": ", ".join(notes), "rays": r["rays"], "burst": r["burst"], "modules": dm.snapshot(r["hits"]),
 		"killed": killed, "wounded": wounded}
 
+## An explosion outside the armor, `kg` of TNT equivalent at `pos`. It can't get in, but it
+## breaks tracks and cracks sights. `zone` is the plate it burst on, or "" for a near miss.
+func blast(pos: Vector3, kg: float, zone: String, rng: RandomNumberGenerator) -> String:
+	if not alive or kg <= 0.0:
+		return ""
+	var notes: Array = []
+	var p := to_local(pos)
+	var half_w := float(model["hull_width"]) * 0.5
+	var half_l := float(model["hull_length"]) * 0.5
+	var reach := 0.6 + 0.9 * pow(kg, 1.0 / 3.0)
+	# Distance to the nearer track run, a belt along each side up to about 0.9 m high.
+	var gap := INF
+	for s in [-1.0, 1.0]:
+		gap = minf(gap, p.distance_to(Vector3(s * (half_w - 0.25), clampf(p.y, 0.0, 0.9), clampf(p.z, -half_l, half_l))))
+	if not immobilized and rng.randf() < 0.8 * clampf(1.0 - gap / reach, 0.0, 1.0) * clampf(pow(kg, 0.3), 0.3, 1.3):
+		immobilized = true
+		track_broken = true
+		notes.append("track broken")
+	if not sight_damaged and (zone in ["turret_front", "mantlet"]) and rng.randf() < clampf(0.3 * pow(kg, 0.4), 0.05, 0.6):
+		sight_damaged = true
+		notes.append("gun sight cracked")
+	return ", ".join(notes)
+
 func _kill_crew(role: String) -> void:
 	if not crew[role]["ok"]:
 		return
@@ -708,6 +734,8 @@ func _field_repair(delta: float) -> void:
 	for role in ROLES:
 		if crew_ok(role):
 			hands += 1
+	if track_broken:
+		skill = maxf(skill, 0.6)  # every crew carries spare links and knows the job
 	if skill < 0.05 or hands < 2:
 		return
 	_repair_time += delta * skill * hands / 5.0
@@ -715,6 +743,13 @@ func _field_repair(delta: float) -> void:
 		return
 	_repair_time = 0.0
 	var what := ""
+	if track_broken:
+		track_broken = false
+		what = "track"
+		# The engine or gearbox may have been wrecked as well.
+		immobilized = not (dm.is_ok("engine") and dm.is_ok("transmission"))
+		repaired.emit(self, what)
+		return
 	if gun_broken:
 		gun_broken = false
 		what = "gun"
@@ -733,12 +768,16 @@ func status_text() -> String:
 	var bits: Array = []
 	if on_fire:
 		bits.append("FIRE")
-	if immobilized:
+	if track_broken:
+		bits.append("track broken")
+	elif immobilized:
 		bits.append("immobilized")
 	elif limping:
 		bits.append("limping")
 	if gun_broken:
 		bits.append("gun out")
+	if sight_damaged:
+		bits.append("sight cracked")
 	return "OK" if bits.is_empty() else ", ".join(bits)
 
 func _knock_out() -> void:

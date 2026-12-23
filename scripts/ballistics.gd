@@ -81,10 +81,10 @@ static func plate_mm(ammo: Dictionary, armor: Dictionary) -> float:
 		mm *= float(armor["vs"].get(ammo["type"], 1.0))
 	if armor.has("under") or armor.has("over"):
 		var ratio := float(ammo["caliber_mm"]) / maxf(float(armor.get("plate_mm", mm)), 1.0)
-		if ammo["type"] != "HEAT":
+		if not ammo["type"] in ["HEAT", "HE", "HESH", "SMOKE"]:
 			mm *= lerpf(float(armor.get("under", 1.0)), 1.0, clampf((ratio - 0.6) / 0.35, 0.0, 1.0))
 			mm *= lerpf(1.0, float(armor.get("over", 1.0)), clampf((ratio - 1.05) / 0.6, 0.0, 1.0))
-	if ammo["type"] == "HEAT":
+	if ammo["type"] in ["HEAT", "HESH"]:  # both need to go off against the plate itself
 		mm += float(armor.get("heat_mm", 0.0))
 	return mm
 
